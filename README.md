@@ -81,10 +81,10 @@ $ANDROID_HOME/platform-tools/adb shell am start -n app.shelf.tv/.MainActivity
 # backend (поднимают собственный PostgreSQL через pgserver) — 104 теста
 cd backend && uv run pytest
 
-# Android: JVM-тесты логики, ViewModel и репозитория — 54 тестов
+# Android: JVM-тесты логики, ViewModel и репозитория — 54 теста
 cd android && env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy ./gradlew testDebugUnitTest
 
-# Android: UI-сценарии пультом на эмуляторе Android TV — 25 тестов (эмулятор должен быть запущен)
+# Android: UI-сценарии пультом на эмуляторе Android TV — 27 тестов (эмулятор должен быть запущен)
 cd android && env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy ./gradlew connectedDebugAndroidTest
 ```
 
