@@ -122,13 +122,6 @@ fun HomeScreen(
               CollectionRow("Мои коллекции", state.others, ::requesterFor, viewModel::onFocused, onOpenCollection) { menuFor = it }
             }
           }
-          item(key = "hint") {
-            Text(
-              "Удерживайте OK на коллекции, чтобы закрепить, переместить или удалить её",
-              style = MaterialTheme.typography.labelMedium,
-              color = ShelfColors.OnSurfaceMuted,
-            )
-          }
         }
     }
   }

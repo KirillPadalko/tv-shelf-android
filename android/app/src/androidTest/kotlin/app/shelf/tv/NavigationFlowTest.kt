@@ -201,7 +201,11 @@ class NavigationFlowTest {
     launch(repo)
     key(Key.DirectionCenter) // открыть коллекцию
     waitForTag("collection-screen")
-    focusAndPressOk(rule.onNodeWithTag("edit-button"))
+    focusAndPressOk(rule.onNodeWithTag("more-button"))
+    waitForTag("action-menu")
+    rule.onNodeWithText("Переименовать").assertIsDisplayed()
+    rule.onNodeWithText("Удалить коллекцию…").assertIsDisplayed()
+    focusAndPressOk(rule.onNodeWithText("Изменить подборку"))
     waitForTag("create-screen")
     rule.onNodeWithText("Изменить «Первая»").assertIsDisplayed()
     focusAndPressOk(rule.onNodeWithText("Пересобрать"))
@@ -294,9 +298,7 @@ class NavigationFlowTest {
     rule.onNodeWithTag("detail-title").assertTextContains("Альфа")
     rule.onNodeWithTag("action-watched").assertIsFocused()
     key(Key.DirectionCenter)
-    rule.waitUntil(5_000) {
-      rule.onAllNodesWithText("Статус: Просмотрено").fetchSemanticsNodes().isNotEmpty()
-    }
+    rule.waitUntil(5_000) { rule.onAllNodesWithTag("action-unwatch").fetchSemanticsNodes().isNotEmpty() }
     assertTrue(repo.inner.calls.contains("watch:i-Альфа:WATCHED"))
     back()
     waitForTag("collection-screen")
@@ -332,18 +334,39 @@ class NavigationFlowTest {
   }
 
   @Test
-  fun filters_show_only_matching_items() {
+  fun eye_icon_marks_watched_and_updates_progress_without_leaving_the_grid() {
     val repo = ScriptedRepository()
-    repo.seed(
-      "a", "Первая",
-      listOf(item("Альфа", WatchStatus.WATCHED), item("Бета"), item("Гамма", WatchStatus.WATCHLIST)),
-    )
+    repo.seed("a", "Первая", items)
     launch(repo)
     key(Key.DirectionCenter)
     waitForTag("collection-screen")
-    focusAndPressOk(rule.onNodeWithText("Просмотрено · 1"))
-    rule.onAllNodesWithTag("item-i-Альфа").assertCountEquals(1)
-    rule.onAllNodesWithTag("item-i-Бета").assertCountEquals(0)
+    rule.onNodeWithTag("progress-text").assertTextContains("Просмотрено 0 из 3")
+    key(Key.DirectionDown) // с постера на иконку-глаз
+    rule.onNodeWithTag("eye-i-Альфа").assertIsFocused()
+    key(Key.DirectionCenter)
+    rule.waitUntil(5_000) {
+      rule.onAllNodesWithText("Просмотрено 1 из 3").fetchSemanticsNodes().isNotEmpty()
+    }
+    assertTrue(repo.inner.calls.contains("watch:i-Альфа:WATCHED"))
+    rule.onNodeWithTag("collection-screen").assertIsDisplayed() // остались в коллекции
+    key(Key.DirectionCenter) // второе нажатие возвращает в непросмотренные
+    rule.waitUntil(5_000) {
+      rule.onAllNodesWithText("Просмотрено 0 из 3").fetchSemanticsNodes().isNotEmpty()
+    }
+  }
+
+  @Test
+  fun screens_have_no_filters_or_status_labels() {
+    val repo = ScriptedRepository()
+    repo.seed("a", "Первая", listOf(item("Альфа", WatchStatus.WATCHED), item("Бета")))
+    launch(repo)
+    key(Key.DirectionCenter)
+    waitForTag("collection-screen")
+    rule.onAllNodesWithText("Не смотрел", substring = true).assertCountEquals(0)
+    rule.onAllNodesWithText("Отложено", substring = true).assertCountEquals(0)
+    key(Key.DirectionCenter)
+    waitForTag("detail-screen")
+    rule.onAllNodesWithText("Статус:", substring = true).assertCountEquals(0)
   }
 
   // ----------------------------------------------------------------------------- устойчивость

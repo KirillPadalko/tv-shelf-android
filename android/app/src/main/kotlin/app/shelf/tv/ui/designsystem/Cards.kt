@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -34,13 +33,6 @@ import app.shelf.tv.domain.CollectionItem
 import app.shelf.tv.domain.CollectionSummary
 import app.shelf.tv.domain.WatchStatus
 
-fun statusLabel(status: WatchStatus): String =
-  when (status) {
-    WatchStatus.UNWATCHED -> "Не просмотрено"
-    WatchStatus.WATCHED -> "Просмотрено"
-    WatchStatus.WATCHLIST -> "Отложено"
-  }
-
 /** «TMDB 8.2» — рейтинг с указанием источника; null, если подтверждённого рейтинга нет. */
 fun CollectionItem.ratingLabel(): String? =
   media.ratings.firstOrNull()?.let { "${it.source.uppercase()} ${"%.1f".format(it.value)}" }
@@ -48,71 +40,72 @@ fun CollectionItem.ratingLabel(): String? =
 private val BottomScrim =
   Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000)))
 
+/**
+ * Плитка произведения: крупный постер, под ним название и иконка-глаз «просмотрено».
+ * OK на постере открывает детали, OK на глазе переключает отметку, удержание OK на постере — меню.
+ */
 @Composable
-fun PosterCard(
+fun PosterTile(
   item: CollectionItem,
   onClick: () -> Unit,
+  onToggleWatched: () -> Unit,
   modifier: Modifier = Modifier,
   onLongClick: (() -> Unit)? = null,
 ) {
+  val watched = item.watchStatus == WatchStatus.WATCHED
   val description =
     buildString {
       append(item.media.title)
       item.media.year?.let { append(", $it") }
-      append(", ${statusLabel(item.watchStatus)}")
+      if (watched) append(", просмотрено")
     }
-  ShelfSurface(
-    onClick = onClick,
-    onLongClick = onLongClick,
-    modifier =
-      modifier
-        .width(ShelfSizes.PosterWidth)
-        .height(ShelfSizes.PosterHeight)
-        .semantics { contentDescription = description }
-        .testTag("item-${item.id}"),
-  ) {
-    PosterImage(item.media.posterUrl, item.media.title, Modifier.fillMaxSize())
-    Box(Modifier.fillMaxSize().background(BottomScrim))
-    Column(
-      Modifier.align(Alignment.BottomStart).padding(ShelfSpacing.S),
+  Column(Modifier.width(ShelfSizes.PosterWidth)) {
+    ShelfSurface(
+      onClick = onClick,
+      onLongClick = onLongClick,
+      modifier =
+        modifier
+          .fillMaxWidth()
+          .aspectRatio(2f / 3f)
+          .semantics { contentDescription = description }
+          .testTag("item-${item.id}"),
     ) {
-      Text(
-        item.media.title,
-        style = MaterialTheme.typography.labelLarge,
-        color = Color.White,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      val meta = listOfNotNull(item.media.year?.toString(), item.ratingLabel()).joinToString(" · ")
-      if (meta.isNotEmpty()) {
-        Text(meta, style = MaterialTheme.typography.labelMedium, color = ShelfColors.OnSurfaceMuted)
+      PosterImage(item.media.posterUrl, item.media.title, Modifier.fillMaxSize())
+      if (watched) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+      if (item.isPinned) {
+        Text(
+          "★",
+          color = ShelfColors.Accent,
+          style = MaterialTheme.typography.titleMedium,
+          modifier = Modifier.align(Alignment.TopEnd).padding(ShelfSpacing.S),
+        )
       }
     }
-    StatusBadge(item.watchStatus, Modifier.align(Alignment.TopStart).padding(ShelfSpacing.S))
-    if (item.isPinned) {
-      Text(
-        "★",
-        color = ShelfColors.Accent,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.align(Alignment.TopEnd).padding(ShelfSpacing.S),
-      )
+    Row(
+      Modifier.fillMaxWidth().padding(top = ShelfSpacing.S),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(Modifier.weight(1f)) {
+        Text(
+          item.media.title,
+          style = MaterialTheme.typography.labelLarge,
+          color = ShelfColors.OnSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        val meta = listOfNotNull(item.media.year?.toString(), item.ratingLabel()).joinToString(" · ")
+        if (meta.isNotEmpty()) {
+          Text(meta, style = MaterialTheme.typography.labelMedium, color = ShelfColors.OnSurfaceMuted, maxLines = 1)
+        }
+      }
+      ShelfIconButton(
+        onClick = onToggleWatched,
+        description = if (watched) "Вернуть в непросмотренные" else "Отметить просмотренным",
+        modifier = Modifier.testTag("eye-${item.id}"),
+      ) {
+        EyeIcon(watched)
+      }
     }
-  }
-}
-
-@Composable
-fun StatusBadge(status: WatchStatus, modifier: Modifier = Modifier) {
-  val (text, color) =
-    when (status) {
-      WatchStatus.UNWATCHED -> return
-      WatchStatus.WATCHED -> "✓" to ShelfColors.Success
-      WatchStatus.WATCHLIST -> "⏱" to ShelfColors.Accent
-    }
-  Box(
-    modifier.size(28.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.7f)),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(text, color = color, style = MaterialTheme.typography.labelLarge)
   }
 }
 

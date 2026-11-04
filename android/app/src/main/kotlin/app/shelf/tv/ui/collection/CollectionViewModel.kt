@@ -5,9 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.shelf.tv.data.repo.ShelfRepository
 import app.shelf.tv.domain.CollectionDetail
 import app.shelf.tv.domain.CollectionItem
-import app.shelf.tv.domain.ItemFilter
 import app.shelf.tv.domain.WatchStatus
-import app.shelf.tv.domain.filtered
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,29 +16,26 @@ import kotlinx.coroutines.launch
 
 data class CollectionUiState(
   val detail: CollectionDetail? = null,
-  val filter: ItemFilter = ItemFilter.ALL,
   val loading: Boolean = true,
   val error: String? = null,
   val lastFocusedItemId: String? = null,
   val deleted: Boolean = false,
 ) {
-  val visibleItems: List<CollectionItem> get() = detail?.items?.filtered(filter).orEmpty()
+  val visibleItems: List<CollectionItem> get() = detail?.items.orEmpty()
 }
 
 class CollectionViewModel(
   private val repository: ShelfRepository,
   private val collectionId: String,
 ) : ViewModel() {
-  private val filter = MutableStateFlow(ItemFilter.ALL)
   private val loading = MutableStateFlow(true)
   private val error = MutableStateFlow<String?>(null)
   private val lastFocused = MutableStateFlow<String?>(null)
   private val deleted = MutableStateFlow(false)
 
   val uiState: StateFlow<CollectionUiState> =
-    combine(repository.collection(collectionId), filter, loading, error, lastFocused) {
-        detail, f, busy, err, focus ->
-        CollectionUiState(detail, f, busy, err, focus, deleted.value)
+    combine(repository.collection(collectionId), loading, error, lastFocused) { detail, busy, err, focus ->
+        CollectionUiState(detail, busy, err, focus, deleted.value)
       }
       .combine(deleted) { state, gone -> state.copy(deleted = gone) }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionUiState())
@@ -54,10 +49,6 @@ class CollectionViewModel(
         .onFailure { error.value = it.message }
       loading.value = false
     }
-  }
-
-  fun setFilter(value: ItemFilter) {
-    filter.value = value
   }
 
   fun onFocused(itemId: String) {

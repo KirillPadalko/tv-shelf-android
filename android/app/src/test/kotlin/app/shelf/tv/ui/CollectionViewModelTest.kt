@@ -3,7 +3,6 @@ package app.shelf.tv.ui
 import app.shelf.tv.FakeRepository
 import app.shelf.tv.MainDispatcherRule
 import app.shelf.tv.detail
-import app.shelf.tv.domain.ItemFilter
 import app.shelf.tv.domain.ShelfError
 import app.shelf.tv.domain.WatchStatus
 import app.shelf.tv.item
@@ -32,22 +31,11 @@ class CollectionViewModelTest {
   }
 
   @Test
-  fun filter_switches_visible_items() = runTest {
-    val vm = vm()
-    assertEquals(4, vm.uiState.value.visibleItems.size)
-    vm.setFilter(ItemFilter.UNWATCHED)
-    assertEquals(listOf("B", "D"), vm.uiState.value.visibleItems.map { it.media.title })
-    vm.setFilter(ItemFilter.WATCHLIST)
-    assertEquals(listOf("C"), vm.uiState.value.visibleItems.map { it.media.title })
-  }
-
-  @Test
   fun marking_watched_updates_progress_and_visible_lists() = runTest {
     val vm = vm()
     vm.setWatchStatus(items[1], WatchStatus.WATCHED)
     assertEquals(2, vm.uiState.value.detail!!.watchedCount)
-    vm.setFilter(ItemFilter.WATCHED)
-    assertEquals(listOf("A", "B"), vm.uiState.value.visibleItems.map { it.media.title })
+    assertEquals(4, vm.uiState.value.visibleItems.size) // ничего не скрывается, фильтров нет
   }
 
   @Test
@@ -60,10 +48,9 @@ class CollectionViewModelTest {
   }
 
   @Test
-  fun move_uses_the_full_list_even_when_a_filter_is_active() = runTest {
+  fun move_reorders_in_the_full_list() = runTest {
     val vm = vm()
-    vm.setFilter(ItemFilter.UNWATCHED)
-    vm.move(items[1], +1) // B вправо в полном списке: A, C, B, D
+    vm.move(items[1], +1) // B вправо: A, C, B, D
     assertEquals("reorderItems:i-A,i-C,i-B,i-D", repo.calls.last())
   }
 

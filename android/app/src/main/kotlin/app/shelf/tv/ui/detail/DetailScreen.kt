@@ -45,7 +45,6 @@ import app.shelf.tv.ui.designsystem.ShelfButton
 import app.shelf.tv.ui.designsystem.ShelfColors
 import app.shelf.tv.ui.designsystem.ShelfSizes
 import app.shelf.tv.ui.designsystem.ShelfSpacing
-import app.shelf.tv.ui.designsystem.statusLabel
 import app.shelf.tv.ui.requestFocusWhenReady
 
 private fun MediaType.label() =
@@ -133,7 +132,6 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
         item.relevanceReason?.let {
           Text("Почему в подборке: $it", style = MaterialTheme.typography.bodyMedium, color = ShelfColors.OnSurfaceMuted, maxLines = 3)
         }
-        Text("Статус: ${statusLabel(item.watchStatus)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("status-text"))
         state.error?.let { ErrorBanner(it, onRetry = null) }
         Spacer(Modifier.height(ShelfSpacing.S))
         Actions(item, viewModel, primaryFocus, onExclude = { confirmExclude = true })
@@ -176,11 +174,6 @@ private fun Actions(
       primary = !watched,
       modifier = Modifier.focusRequester(primaryFocus).testTag(if (watched) "action-unwatch" else "action-watched"),
     )
-    if (item.watchStatus == WatchStatus.WATCHLIST) {
-      ShelfButton("Убрать из отложенных", { vm.setStatus(WatchStatus.UNWATCHED) })
-    } else if (item.watchStatus == WatchStatus.UNWATCHED) {
-      ShelfButton("Отложить", { vm.setStatus(WatchStatus.WATCHLIST) }, modifier = Modifier.testTag("action-watchlist"))
-    }
     ShelfButton(if (item.isPinned) "Открепить" else "Закрепить", { vm.togglePinned(item) })
     ShelfButton("Исключить…", onExclude, destructive = true)
   }

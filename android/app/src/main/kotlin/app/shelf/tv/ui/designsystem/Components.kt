@@ -115,7 +115,7 @@ fun ShelfButton(
   val container =
     when {
       primary -> ShelfColors.Accent
-      destructive -> ShelfColors.Danger.copy(alpha = 0.25f)
+      destructive -> ShelfColors.Surface
       else -> ShelfColors.Surface
     }
   val focused = if (primary) ShelfColors.Accent else ShelfColors.SurfaceRaised
@@ -129,7 +129,12 @@ fun ShelfButton(
     Text(
       text = text,
       style = MaterialTheme.typography.labelLarge,
-      color = if (primary) ShelfColors.OnAccent else ShelfColors.OnSurface,
+      color =
+        when {
+          primary -> ShelfColors.OnAccent
+          destructive -> ShelfColors.Danger
+          else -> ShelfColors.OnSurface
+        },
       modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).align(Alignment.Center),
       maxLines = 1,
     )

@@ -68,24 +68,6 @@ data class CollectionDetail(
   val progress: Float get() = if (totalCount == 0) 0f else watchedCount.toFloat() / totalCount
 }
 
-enum class ItemFilter {
-  ALL,
-  UNWATCHED,
-  WATCHED,
-  WATCHLIST;
-
-  fun matches(status: WatchStatus): Boolean =
-    when (this) {
-      ALL -> true
-      UNWATCHED -> status == WatchStatus.UNWATCHED
-      WATCHED -> status == WatchStatus.WATCHED
-      WATCHLIST -> status == WatchStatus.WATCHLIST
-    }
-}
-
-fun List<CollectionItem>.filtered(filter: ItemFilter): List<CollectionItem> =
-  filter { filter.matches(it.watchStatus) }
-
 enum class Operation(val apiValue: String) {
   CREATE("create"),
   APPEND("append"),

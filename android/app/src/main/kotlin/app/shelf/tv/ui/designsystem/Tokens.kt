@@ -39,10 +39,10 @@ object ShelfRadius {
 }
 
 object ShelfSizes {
-  val PosterWidth = 128.dp
-  val PosterHeight = 192.dp // 2:3
-  val CollectionCardWidth = 264.dp
-  val CollectionCardHeight = 149.dp // 16:9
+  val PosterWidth = 152.dp
+  val PosterHeight = 228.dp // 2:3
+  val CollectionCardWidth = 340.dp
+  val CollectionCardHeight = 191.dp // 16:9
   val DetailPosterWidth = 220.dp
   val DetailPosterHeight = 330.dp
   val MinTouchTarget = 48.dp // минимальная высота интерактивного элемента

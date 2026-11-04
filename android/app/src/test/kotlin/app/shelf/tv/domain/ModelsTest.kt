@@ -16,14 +16,6 @@ class ModelsTest {
     )
 
   @Test
-  fun filters_select_by_status() {
-    assertEquals(listOf("A", "B", "C", "D"), items.filtered(ItemFilter.ALL).map { it.media.title })
-    assertEquals(listOf("A", "D"), items.filtered(ItemFilter.WATCHED).map { it.media.title })
-    assertEquals(listOf("B"), items.filtered(ItemFilter.UNWATCHED).map { it.media.title })
-    assertEquals(listOf("C"), items.filtered(ItemFilter.WATCHLIST).map { it.media.title })
-  }
-
-  @Test
   fun progress_is_watched_over_active_items() {
     val d = detail("c", items)
     assertEquals(2, d.watchedCount)
