@@ -78,6 +78,12 @@ class NavigationFlowTest {
 
   private val items get() = listOf(item("Альфа"), item("Бета"), item("Гамма"))
 
+  /** Из витрины коллекции в сетку «Все фильмы». */
+  private fun openGrid() {
+    focusAndPressOk(rule.onNodeWithTag("all-films"))
+    waitForTag("collection-screen")
+  }
+
   // ----------------------------------------------------------------------- запуск и пустое состояние
   @Test
   fun first_launch_shows_empty_state_with_focused_create_action() {
@@ -95,14 +101,23 @@ class NavigationFlowTest {
 
   // --------------------------------------------------------------------------- навигация
   @Test
-  fun ok_on_create_opens_form_and_back_returns_to_home() {
+  fun ok_on_create_opens_search_form_and_back_returns_to_home() {
     launch(ScriptedRepository())
     key(Key.DirectionCenter)
     waitForTag("create-screen")
-    rule.onNodeWithText("Новая коллекция").assertIsDisplayed()
+    rule.onNodeWithText("Что бы вы хотели посмотреть?").assertIsDisplayed()
     back()
     waitForTag("home-screen")
     rule.onNodeWithText("Здесь пока пусто").assertIsDisplayed()
+  }
+
+  @Test
+  fun search_icon_on_home_opens_the_search_form() {
+    val repo = ScriptedRepository()
+    repo.seed("a", "Первая", items)
+    launch(repo)
+    focusAndPressOk(rule.onNodeWithTag("search-button"))
+    waitForTag("create-screen")
   }
 
   @Test
@@ -114,10 +129,13 @@ class NavigationFlowTest {
     rule.onNodeWithTag("collection-a").assertIsFocused()
     key(Key.DirectionRight)
     rule.onNodeWithTag("collection-b").assertIsFocused()
+    key(Key.DirectionRight)
+    rule.onNodeWithTag("create-card").assertIsFocused() // «Создать» — в конце ленты
+    key(Key.DirectionLeft)
     key(Key.DirectionLeft)
     rule.onNodeWithTag("collection-a").assertIsFocused()
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     rule.onNodeWithTag("collection-title").assertTextContains("Первая")
   }
 
@@ -129,41 +147,47 @@ class NavigationFlowTest {
     launch(repo)
     key(Key.DirectionRight)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     back()
     waitForTag("home-screen")
     rule.waitUntil(5_000) { runCatching { rule.onNodeWithTag("collection-b").assertIsFocused() }.isSuccess }
   }
 
   @Test
-  fun pinned_collections_get_their_own_row() {
+  fun showcase_has_title_progress_stub_watch_button_and_poster_row() {
     val repo = ScriptedRepository()
-    repo.seed("a", "Обычная", items)
-    repo.seed("b", "Закреплённая", items, pinned = true)
+    repo.seed("a", "Первая", listOf(item("Альфа", WatchStatus.WATCHED), item("Бета"), item("Гамма")))
     launch(repo)
-    rule.onNodeWithText("Закреплённые").assertIsDisplayed()
-    rule.onNodeWithText("Мои коллекции").assertIsDisplayed()
+    key(Key.DirectionCenter)
+    waitForTag("collection-showcase")
+    rule.onNodeWithTag("progress-text").assertTextContains("3 фильма", substring = true)
+    rule.onNodeWithTag("progress-text").assertTextContains("33% просмотрено", substring = true)
+    rule.onNodeWithTag("watch-button").assertIsFocused() // главное действие в фокусе
+    key(Key.DirectionCenter) // «Смотреть» — заглушка: остаёмся на экране
+    rule.onNodeWithTag("collection-showcase").assertIsDisplayed()
+    key(Key.DirectionDown)
+    rule.onNodeWithTag("item-i-Альфа").assertIsFocused() // вниз — на ленту постеров
   }
 
   // ------------------------------------------------------------------------ создание коллекции
   @Test
-  fun create_collection_with_dpad_only_from_example_to_collection_screen() {
+  fun create_collection_with_dpad_only_from_popular_query_to_collection_screen() {
     val repo = ScriptedRepository()
     launch(repo)
     key(Key.DirectionCenter) // «Создать коллекцию»
     waitForTag("create-screen")
-    key(Key.DirectionDown) // с поля ввода к первому примеру
-    key(Key.DirectionCenter) // выбрать пример — фокус уходит на «Составить подборку»
+    key(Key.DirectionDown) // с поля ввода к первому популярному запросу
+    key(Key.DirectionCenter) // выбрать — фокус уходит на «Составить подборку»
     rule.onNodeWithTag("submit-button").assertIsFocused()
     key(Key.DirectionCenter)
     waitForTag("preview-stage")
     rule.onNodeWithText("Сохранить коллекцию (2)").assertIsDisplayed()
     rule.onNodeWithTag("accept-button").assertIsFocused()
     key(Key.DirectionCenter) // принять
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     rule.onNodeWithTag("collection-title").assertTextContains("Подборка")
     assertEquals("start", repo.inner.calls.first { it == "start" })
-    assertTrue(repo.inner.lastRequest!!.prompt.isNotBlank())
+    assertEquals("Классика кино", repo.inner.lastRequest!!.prompt)
   }
 
   @Test
@@ -200,7 +224,7 @@ class NavigationFlowTest {
     repo.inner.startResult = Result.success(repo.rebuildJob())
     launch(repo)
     key(Key.DirectionCenter) // открыть коллекцию
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     focusAndPressOk(rule.onNodeWithTag("more-button"))
     waitForTag("action-menu")
     rule.onNodeWithText("Переименовать").assertIsDisplayed()
@@ -224,7 +248,7 @@ class NavigationFlowTest {
     rule.onNodeWithTag("preview-stage").performScrollToIndex(0)
     rule.onNodeWithTag("accept-button").assertIsFocused()
     key(Key.DirectionCenter) // фокус изначально на «Применить»
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     assertEquals(emptyList<String>(), repo.inner.lastAccepted)
   }
 
@@ -237,7 +261,7 @@ class NavigationFlowTest {
     rule.onNodeWithTag("preview-stage").performScrollToIndex(0)
     rule.onNodeWithText("Применить (+2, −1)").assertExists()
     focusAndPressOk(rule.onNodeWithTag("accept-button"))
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     assertEquals(listOf("i-Бета"), repo.inner.lastAccepted)
   }
 
@@ -249,7 +273,7 @@ class NavigationFlowTest {
     rule.onNodeWithText("Убрано").assertExists()
     rule.onNodeWithText("Применить (+1, −0)").assertExists()
     focusAndPressOk(rule.onNodeWithTag("accept-button"))
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     assertEquals(listOf("demo:Дельта"), repo.inner.lastExcluded)
   }
 
@@ -263,12 +287,13 @@ class NavigationFlowTest {
   }
 
   @Test
-  fun long_press_menu_pins_an_item_and_exclusion_needs_confirmation() {
+  fun long_press_menu_in_the_grid_pins_an_item_and_exclusion_needs_confirmation() {
     val repo = ScriptedRepository()
     repo.seed("a", "Первая", items)
     launch(repo)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
+    openGrid()
     rule.onNodeWithTag("item-i-Альфа").performKeyInput {
       keyDown(Key.DirectionCenter)
       advanceEventTime(1_200)
@@ -284,16 +309,16 @@ class NavigationFlowTest {
     assertTrue(repo.inner.calls.none { it.startsWith("exclude:") })
   }
 
-  // ---------------------------------------------------------------- коллекция и статус просмотра
+  // ---------------------------------------------------------------- фильм и статус просмотра
   @Test
-  fun marking_watched_from_detail_updates_status_and_collection_progress() {
+  fun marking_watched_from_the_movie_screen_updates_progress() {
     val repo = ScriptedRepository()
     repo.seed("a", "Первая", items)
     launch(repo)
     key(Key.DirectionCenter) // открыть коллекцию
-    waitForTag("collection-screen")
-    rule.onNodeWithTag("progress-text").assertTextContains("Просмотрено 0 из 3")
-    key(Key.DirectionCenter) // первый постер -> детали
+    waitForTag("collection-showcase")
+    rule.onNodeWithTag("progress-text").assertTextContains("0% просмотрено", substring = true)
+    focusAndPressOk(rule.onNodeWithTag("item-i-Альфа")) // постер -> экран фильма
     waitForTag("detail-screen")
     rule.onNodeWithTag("detail-title").assertTextContains("Альфа")
     rule.onNodeWithTag("action-watched").assertIsFocused()
@@ -301,8 +326,8 @@ class NavigationFlowTest {
     rule.waitUntil(5_000) { rule.onAllNodesWithTag("action-unwatch").fetchSemanticsNodes().isNotEmpty() }
     assertTrue(repo.inner.calls.contains("watch:i-Альфа:WATCHED"))
     back()
-    waitForTag("collection-screen")
-    rule.onNodeWithTag("progress-text").assertTextContains("Просмотрено 1 из 3")
+    waitForTag("collection-showcase")
+    rule.onNodeWithTag("progress-text").assertTextContains("33% просмотрено", substring = true)
   }
 
   @Test
@@ -311,62 +336,77 @@ class NavigationFlowTest {
     repo.seed("a", "Первая", items)
     launch(repo)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
-    key(Key.DirectionCenter)
+    waitForTag("collection-showcase")
+    focusAndPressOk(rule.onNodeWithTag("item-i-Альфа"))
     waitForTag("detail-screen")
-    key(Key.DirectionCenter) // «Просмотрено» -> та же кнопка стала «Вернуть…»
+    key(Key.DirectionCenter) // «Отметить просмотренным» -> та же кнопка стала «Вернуть…»
     rule.onNodeWithTag("action-unwatch").assertIsFocused()
   }
 
   @Test
-  fun back_from_detail_returns_focus_to_the_opened_poster() {
+  fun movie_screen_has_one_main_button_and_a_more_menu() {
     val repo = ScriptedRepository()
     repo.seed("a", "Первая", items)
     launch(repo)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
-    key(Key.DirectionRight) // вторая карточка
+    waitForTag("collection-showcase")
+    focusAndPressOk(rule.onNodeWithTag("item-i-Альфа"))
+    waitForTag("detail-screen")
+    rule.onAllNodesWithText("Статус:", substring = true).assertCountEquals(0)
+    rule.onAllNodesWithText("Закрепить").assertCountEquals(0) // не лежит на экране кнопкой
+    focusAndPressOk(rule.onNodeWithTag("more-button"))
+    waitForTag("action-menu")
+    rule.onNodeWithText("Закрепить").assertIsDisplayed()
+    rule.onNodeWithText("Убрать из коллекции…").assertIsDisplayed()
+    focusAndPressOk(rule.onNodeWithText("Закрепить"))
+    assertTrue(repo.inner.calls.contains("pin:i-Альфа:true"))
+  }
+
+  @Test
+  fun back_from_the_movie_returns_focus_to_the_opened_poster() {
+    val repo = ScriptedRepository()
+    repo.seed("a", "Первая", items)
+    launch(repo)
     key(Key.DirectionCenter)
+    waitForTag("collection-showcase")
+    focusAndPressOk(rule.onNodeWithTag("item-i-Бета"))
     waitForTag("detail-screen")
     back()
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     rule.waitUntil(5_000) { runCatching { rule.onNodeWithTag("item-i-Бета").assertIsFocused() }.isSuccess }
   }
 
   @Test
-  fun eye_icon_marks_watched_and_updates_progress_without_leaving_the_grid() {
+  fun eye_icon_in_the_grid_marks_watched_without_leaving_the_grid() {
     val repo = ScriptedRepository()
     repo.seed("a", "Первая", items)
     launch(repo)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
-    rule.onNodeWithTag("progress-text").assertTextContains("Просмотрено 0 из 3")
+    waitForTag("collection-showcase")
+    openGrid()
+    rule.onNodeWithTag("progress-text").assertTextContains("0 из 3", substring = true)
+    rule.onNodeWithTag("item-i-Альфа").assertIsFocused()
     key(Key.DirectionDown) // с постера на иконку-глаз
     rule.onNodeWithTag("eye-i-Альфа").assertIsFocused()
     key(Key.DirectionCenter)
-    rule.waitUntil(5_000) {
-      rule.onAllNodesWithText("Просмотрено 1 из 3").fetchSemanticsNodes().isNotEmpty()
-    }
+    rule.waitUntil(5_000) { rule.onAllNodesWithText("1 из 3", substring = true).fetchSemanticsNodes().isNotEmpty() }
     assertTrue(repo.inner.calls.contains("watch:i-Альфа:WATCHED"))
-    rule.onNodeWithTag("collection-screen").assertIsDisplayed() // остались в коллекции
-    key(Key.DirectionCenter) // второе нажатие возвращает в непросмотренные
-    rule.waitUntil(5_000) {
-      rule.onAllNodesWithText("Просмотрено 0 из 3").fetchSemanticsNodes().isNotEmpty()
-    }
+    rule.onNodeWithTag("collection-screen").assertIsDisplayed()
+    key(Key.DirectionCenter) // повторное OK возвращает в непросмотренные
+    rule.waitUntil(5_000) { rule.onAllNodesWithText("0 из 3", substring = true).fetchSemanticsNodes().isNotEmpty() }
   }
 
   @Test
-  fun screens_have_no_filters_or_status_labels() {
+  fun there_are_no_filters_or_status_labels_anywhere() {
     val repo = ScriptedRepository()
     repo.seed("a", "Первая", listOf(item("Альфа", WatchStatus.WATCHED), item("Бета")))
     launch(repo)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
+    openGrid()
     rule.onAllNodesWithText("Не смотрел", substring = true).assertCountEquals(0)
     rule.onAllNodesWithText("Отложено", substring = true).assertCountEquals(0)
-    key(Key.DirectionCenter)
-    waitForTag("detail-screen")
-    rule.onAllNodesWithText("Статус:", substring = true).assertCountEquals(0)
+    rule.onAllNodesWithText("Сортировка", substring = true).assertCountEquals(0)
   }
 
   // ----------------------------------------------------------------------------- устойчивость
@@ -376,10 +416,10 @@ class NavigationFlowTest {
     repo.seed("a", "Первая", items) // у всех posterUrl = null
     launch(repo)
     key(Key.DirectionCenter)
-    waitForTag("collection-screen")
+    waitForTag("collection-showcase")
     // Заглушки лежат внутри кликабельных карточек: ищем в неслитом дереве семантики.
     rule.onAllNodesWithTag("poster-placeholder", useUnmergedTree = true).assertCountEquals(3)
-    rule.onAllNodesWithText("нет постера", useUnmergedTree = true).assertCountEquals(3)
+    rule.onAllNodesWithTag("backdrop-placeholder", useUnmergedTree = true).assertCountEquals(1)
   }
 
   @Test

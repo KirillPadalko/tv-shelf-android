@@ -50,7 +50,7 @@ import app.shelf.tv.ui.designsystem.DemoBadge
 import app.shelf.tv.ui.designsystem.ErrorBanner
 import app.shelf.tv.ui.designsystem.LoadingState
 import app.shelf.tv.ui.designsystem.MenuAction
-import app.shelf.tv.ui.designsystem.MoreIcon
+import app.shelf.tv.ui.designsystem.BackIcon
 import app.shelf.tv.ui.designsystem.PosterTile
 import app.shelf.tv.ui.designsystem.ShelfIconButton
 import app.shelf.tv.ui.designsystem.ShelfButton
@@ -59,6 +59,8 @@ import app.shelf.tv.ui.designsystem.ShelfProgressBar
 import app.shelf.tv.ui.designsystem.ShelfSizes
 import app.shelf.tv.ui.designsystem.ShelfSpacing
 import app.shelf.tv.ui.designsystem.ShelfTextField
+import app.shelf.tv.ui.filmsCount
+import app.shelf.tv.ui.percent
 import app.shelf.tv.ui.requestFocusWhenReady
 import app.shelf.tv.ui.scrollToAndFocus
 
@@ -85,7 +87,6 @@ private val MinimalScrollSpec =
 fun CollectionScreen(
   viewModel: CollectionViewModel,
   onOpenItem: (CollectionItem) -> Unit,
-  onEdit: () -> Unit,
   onBack: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,9 +108,6 @@ fun CollectionScreen(
 
   var menuFor by remember { mutableStateOf<CollectionItem?>(null) }
   var excludeFor by remember { mutableStateOf<CollectionItem?>(null) }
-  var showMore by remember { mutableStateOf(false) }
-  var showRename by remember { mutableStateOf(false) }
-  var showDelete by remember { mutableStateOf(false) }
 
   val gridState = rememberLazyGridState()
   val requesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -144,7 +142,7 @@ fun CollectionScreen(
   CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalScrollSpec) {
   LazyVerticalGrid(
     state = gridState,
-    columns = GridCells.Adaptive(ShelfSizes.PosterWidth),
+    columns = GridCells.Fixed(5),
     horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
     verticalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
     contentPadding =
@@ -155,7 +153,7 @@ fun CollectionScreen(
     modifier = Modifier.fillMaxSize().testTag("collection-screen"),
   ) {
     item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-      Header(detail, onMore = { showMore = true }, moreFocus = actionFocus)
+      Header(detail, onBack = onBack, backFocus = actionFocus)
     }
     if (hasNotice) {
       item(span = { GridItemSpan(maxLineSpan) }, key = "notice") {
@@ -163,7 +161,7 @@ fun CollectionScreen(
           ErrorBanner(state.error.orEmpty(), onRetry = viewModel::refresh)
         } else {
           Text(
-            "В коллекции пока нет произведений. Откройте меню ⋮ → «Изменить подборку», чтобы дополнить её.",
+            "В коллекции пока нет произведений. Вернитесь назад и выберите «⋯» → «Изменить подборку», чтобы дополнить её.",
             style = MaterialTheme.typography.bodyLarge,
             color = ShelfColors.OnSurfaceMuted,
             modifier = Modifier.testTag("no-items"),
@@ -174,6 +172,7 @@ fun CollectionScreen(
     items(visible, key = { it.id }) { item ->
       PosterTile(
         item = item,
+        width = null,
         onClick = { onOpenItem(item) },
         onToggleWatched = {
           viewModel.setWatchStatus(
@@ -186,19 +185,6 @@ fun CollectionScreen(
       )
     }
   }
-  }
-
-  if (showMore) {
-    ActionMenuDialog(
-      title = detail.summary.title,
-      actions =
-        listOf(
-          MenuAction("Изменить подборку", onSelect = onEdit),
-          MenuAction("Переименовать") { showRename = true },
-          MenuAction("Удалить коллекцию…", destructive = true) { showDelete = true },
-        ),
-      onDismiss = { showMore = false },
-    )
   }
 
   menuFor?.let { item ->
@@ -234,98 +220,39 @@ fun CollectionScreen(
       onDismiss = { excludeFor = null },
     )
   }
-  if (showDelete) {
-    ConfirmDialog(
-      title = "Удалить коллекцию?",
-      message = "«${detail.summary.title}» будет удалена вместе с отметками о просмотре.",
-      confirmLabel = "Удалить",
-      destructive = true,
-      onConfirm = {
-        showDelete = false
-        viewModel.deleteCollection()
-      },
-      onDismiss = { showDelete = false },
-    )
-  }
-  if (showRename) {
-    RenameDialog(
-      initial = detail.summary.title,
-      onConfirm = {
-        showRename = false
-        viewModel.rename(it)
-      },
-      onDismiss = { showRename = false },
-    )
-  }
 }
 
 @Composable
-private fun Header(detail: CollectionDetail, onMore: () -> Unit, moreFocus: FocusRequester) {
+private fun Header(detail: CollectionDetail, onBack: () -> Unit, backFocus: FocusRequester) {
   Row(
-    Modifier.fillMaxWidth().padding(bottom = ShelfSpacing.S),
+    Modifier.fillMaxWidth().padding(bottom = ShelfSpacing.M),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
   ) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ShelfSpacing.Xs)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M)) {
-        Text(
-          detail.summary.title,
-          style = MaterialTheme.typography.headlineMedium,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f, fill = false).testTag("collection-title"),
-        )
-        if (detail.summary.isDemo) DemoBadge()
-      }
-      val subtitle =
-        listOfNotNull(detail.summary.description.takeIf { it.isNotBlank() }, "Запрос: ${detail.originalPrompt}")
-          .joinToString(" · ")
+    ShelfIconButton(onClick = onBack, description = "Назад", modifier = Modifier.focusRequester(backFocus).testTag("back-button")) {
+      BackIcon()
+    }
+    Column(Modifier.weight(1f)) {
       Text(
-        subtitle,
-        style = MaterialTheme.typography.bodyMedium,
-        color = ShelfColors.OnSurfaceMuted,
+        detail.summary.title,
+        style = MaterialTheme.typography.headlineMedium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("collection-title"),
+      )
+      Text(
+        filmsCount(detail.totalCount),
+        style = MaterialTheme.typography.bodyMedium,
+        color = ShelfColors.OnSurfaceMuted,
       )
     }
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(ShelfSpacing.S)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M)) {
+      ShelfProgressBar(detail.progress, Modifier.width(160.dp), height = 5.dp)
       Text(
-        "Просмотрено ${detail.watchedCount} из ${detail.totalCount}",
+        "${detail.watchedCount} из ${detail.totalCount} · ${percent(detail.progress)}",
         style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.testTag("progress-text"),
       )
-      ShelfProgressBar(detail.progress, Modifier.width(180.dp), height = 4.dp)
-    }
-    ShelfIconButton(onClick = onMore, description = "Меню коллекции", modifier = Modifier.focusRequester(moreFocus).testTag("more-button")) {
-      MoreIcon()
     }
   }
-}
-
-@Composable
-private fun RenameDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-  var value by remember { mutableStateOf(initial) }
-  val inputFocus = remember { FocusRequester() }
-  Dialog(onDismissRequest = onDismiss) {
-    Column(
-      Modifier.width(560.dp)
-        .background(ShelfColors.SurfaceRaised, RoundedCornerShape(12.dp))
-        .padding(ShelfSpacing.L),
-      verticalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
-    ) {
-      Text("Название коллекции", style = MaterialTheme.typography.headlineSmall)
-      ShelfTextField(
-        value = value,
-        onValueChange = { value = it },
-        placeholder = "Название",
-        onDone = { onConfirm(value) },
-        modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M)) {
-        ShelfButton("Отмена", onDismiss)
-        ShelfButton("Сохранить", { onConfirm(value) }, primary = true)
-      }
-    }
-  }
-  LaunchedEffect(Unit) { inputFocus.requestFocusWhenReady() }
 }

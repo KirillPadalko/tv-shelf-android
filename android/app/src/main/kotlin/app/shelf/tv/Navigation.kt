@@ -1,5 +1,9 @@
 package app.shelf.tv
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,6 +19,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import app.shelf.tv.ui.collection.CollectionScreen
+import app.shelf.tv.ui.collection.CollectionShowcaseScreen
 import app.shelf.tv.ui.collection.CollectionViewModel
 import app.shelf.tv.ui.create.CreateScreen
 import app.shelf.tv.ui.create.CreateViewModel
@@ -34,6 +39,9 @@ fun MainNavigation(container: AppContainer = rememberContainer()) {
   NavDisplay(
     backStack = backStack,
     onBack = { backStack.removeLastOrNull() },
+    // Короткие спокойные переходы: плавное появление без движения экранов.
+    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+    popTransitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
     entryDecorators =
       listOf(
         rememberSaveableStateHolderNavEntryDecorator(),
@@ -66,10 +74,19 @@ fun MainNavigation(container: AppContainer = rememberContainer()) {
         }
         entry<CollectionKey> { key ->
           val vm = viewModel(key = "collection-${key.collectionId}") { CollectionViewModel(repository, key.collectionId) }
+          CollectionShowcaseScreen(
+            viewModel = vm,
+            onOpenItem = { item -> backStack.add(Detail(key.collectionId, item.id)) },
+            onOpenAll = { backStack.add(CollectionGrid(key.collectionId)) },
+            onEdit = { backStack.add(Create(key.collectionId)) },
+            onBack = { backStack.removeLastOrNull() },
+          )
+        }
+        entry<CollectionGrid> { key ->
+          val vm = viewModel(key = "grid-${key.collectionId}") { CollectionViewModel(repository, key.collectionId) }
           CollectionScreen(
             viewModel = vm,
             onOpenItem = { item -> backStack.add(Detail(key.collectionId, item.id)) },
-            onEdit = { backStack.add(Create(key.collectionId)) },
             onBack = { backStack.removeLastOrNull() },
           )
         }

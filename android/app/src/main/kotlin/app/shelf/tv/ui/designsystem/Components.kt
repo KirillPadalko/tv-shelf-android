@@ -6,10 +6,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -59,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.Canvas
 import androidx.tv.material3.Border
+import androidx.tv.material3.Glow
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -78,11 +86,14 @@ fun ShelfSurface(
   container: Color = ShelfColors.Surface,
   focusedContainer: Color = ShelfColors.SurfaceRaised,
   focusedScale: Float = ShelfFocus.Scale,
+  glow: Boolean = true,
+  interactionSource: MutableInteractionSource? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   Surface(
     onClick = onClick,
     onLongClick = onLongClick,
+    interactionSource = interactionSource,
     modifier = modifier,
     shape = ClickableSurfaceDefaults.shape(shape = shape, focusedShape = shape, pressedShape = shape),
     colors =
@@ -97,7 +108,13 @@ fun ShelfSurface(
     scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
     border =
       ClickableSurfaceDefaults.border(
-        focusedBorder = Border(BorderStroke(ShelfFocus.BorderWidth, ShelfColors.FocusRing), shape = shape)
+        focusedBorder =
+          Border(BorderStroke(ShelfFocus.BorderWidth, ShelfColors.FocusRing.copy(alpha = 0.9f)), shape = shape)
+      ),
+    // Мягкое свечение вокруг активного элемента.
+    glow =
+      ClickableSurfaceDefaults.glow(
+        focusedGlow = if (glow) Glow(ShelfColors.Accent.copy(alpha = 0.35f), 16.dp) else Glow.None
       ),
     content = content,
   )
@@ -111,33 +128,40 @@ fun ShelfButton(
   modifier: Modifier = Modifier,
   primary: Boolean = false,
   destructive: Boolean = false,
+  leading: (@Composable () -> Unit)? = null,
 ) {
   val container =
     when {
-      primary -> ShelfColors.Accent
-      destructive -> ShelfColors.Surface
-      else -> ShelfColors.Surface
+      primary -> ShelfColors.PrimaryContainer
+      else -> Color.White.copy(alpha = 0.08f)
     }
-  val focused = if (primary) ShelfColors.Accent else ShelfColors.SurfaceRaised
+  val focused = if (primary) Color.White else Color.White.copy(alpha = 0.16f)
   ShelfSurface(
     onClick = onClick,
     modifier = modifier.heightIn(min = ShelfSizes.MinTouchTarget),
     shape = RoundedCornerShape(ShelfRadius.Button),
     container = container,
     focusedContainer = focused,
+    focusedScale = 1.04f,
   ) {
-    Text(
-      text = text,
-      style = MaterialTheme.typography.labelLarge,
-      color =
-        when {
-          primary -> ShelfColors.OnAccent
-          destructive -> ShelfColors.Danger
-          else -> ShelfColors.OnSurface
-        },
-      modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).align(Alignment.Center),
-      maxLines = 1,
-    )
+    Row(
+      Modifier.padding(horizontal = 22.dp, vertical = 12.dp).align(Alignment.Center),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
+    ) {
+      leading?.invoke()
+      Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color =
+          when {
+            primary -> ShelfColors.OnPrimaryContainer
+            destructive -> ShelfColors.Danger
+            else -> ShelfColors.OnSurface
+          },
+        maxLines = 1,
+      )
+    }
   }
 }
 
@@ -154,8 +178,8 @@ fun ShelfChip(
     focusedScale = focusedScale,
     modifier = modifier.heightIn(min = 44.dp),
     shape = RoundedCornerShape(ShelfRadius.Chip),
-    container = if (selected) ShelfColors.Accent.copy(alpha = 0.22f) else ShelfColors.Surface,
-    focusedContainer = if (selected) ShelfColors.Accent.copy(alpha = 0.35f) else ShelfColors.SurfaceRaised,
+    container = if (selected) ShelfColors.Accent.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f),
+    focusedContainer = if (selected) ShelfColors.Accent.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.16f),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = ShelfSpacing.M, vertical = ShelfSpacing.S).align(Alignment.Center),
@@ -175,28 +199,22 @@ fun ShelfChip(
 }
 
 // ----------------------------------------------------------------------- постер и заглушка
+/** Цвета заглушки зависят от названия: разные фильмы выглядят по-разному, а не одним серым пятном. */
+fun placeholderColors(seed: String): Pair<Color, Color> {
+  val hue = ((seed.hashCode() and 0x7fffffff) % 360).toFloat()
+  return Color.hsv(hue, 0.45f, 0.4f) to Color.hsv((hue + 40f) % 360f, 0.5f, 0.16f)
+}
+
 @Composable
 fun PosterPlaceholder(title: String, modifier: Modifier = Modifier) {
-  Box(
-    modifier =
-      modifier.background(
-        Brush.verticalGradient(listOf(ShelfColors.PosterPlaceholderA, ShelfColors.PosterPlaceholderB))
-      ),
-    contentAlignment = Alignment.Center,
-  ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(ShelfSpacing.S)) {
-      Text(
-        text = title.firstOrNull()?.uppercase() ?: "•",
-        fontSize = 40.sp,
-        color = ShelfColors.Accent.copy(alpha = 0.7f),
-      )
-      Text(
-        text = "нет постера",
-        style = MaterialTheme.typography.labelMedium,
-        color = ShelfColors.OnSurfaceMuted,
-        textAlign = TextAlign.Center,
-      )
-    }
+  val (top, bottom) = placeholderColors(title)
+  Box(modifier = modifier.background(Brush.verticalGradient(listOf(top, bottom))), contentAlignment = Alignment.Center) {
+    Text(
+      text = title.firstOrNull()?.uppercase() ?: "•",
+      fontSize = 44.sp,
+      color = Color.White.copy(alpha = 0.55f),
+      textAlign = TextAlign.Center,
+    )
   }
 }
 
@@ -217,20 +235,60 @@ fun PosterImage(url: String?, title: String, modifier: Modifier = Modifier) {
   )
 }
 
+/**
+ * Плавно растворяет изображение к левому и нижнему краю (маска по альфе), так что за ним остаётся
+ * общий фон приложения без видимых границ.
+ */
+fun Modifier.fadeEdges(): Modifier =
+  this.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    drawRect(
+      Brush.horizontalGradient(0f to Color.Transparent, 0.5f to Color.Black, startX = 0f, endX = size.width),
+      blendMode = BlendMode.DstIn,
+    )
+    drawRect(
+      Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent, startY = 0f, endY = size.height),
+      blendMode = BlendMode.DstIn,
+    )
+  }
+
+/**
+ * Атмосферное изображение для фона экрана. Нет URL или загрузка не удалась — мягкий градиент,
+ * цвет которого зависит от [seed] (названия коллекции).
+ */
+@Composable
+fun BackdropImage(url: String?, seed: String, modifier: Modifier = Modifier) {
+  val glow = Brush.radialGradient(listOf(ShelfColors.GlowPurple.copy(alpha = 0.55f), Color.Transparent))
+  val fallback: @Composable () -> Unit = {
+    Box(modifier.background(glow).testTag("backdrop-placeholder"))
+  }
+  if (url == null) {
+    fallback()
+    return
+  }
+  SubcomposeAsyncImage(
+    model = url,
+    contentDescription = null,
+    contentScale = ContentScale.Crop,
+    alignment = Alignment.TopCenter,
+    modifier = modifier,
+    loading = { Box(Modifier.fillMaxSize().background(glow)) },
+    error = { Box(Modifier.fillMaxSize().background(glow).testTag("backdrop-placeholder")) },
+  )
+}
+
 // ------------------------------------------------------------------- прогресс и индикаторы
 @Composable
 fun ShelfProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 6.dp) {
+  // Заполнение плавно доезжает до нового значения, а не прыгает.
+  val animated by animateFloatAsState(progress.coerceIn(0f, 1f), tween(450), label = "progress")
   Box(
     modifier
       .height(height)
       .clip(RoundedCornerShape(height))
       .background(Color.White.copy(alpha = 0.18f))
   ) {
-    Box(
-      Modifier.fillMaxHeight()
-        .fillMaxWidth(progress.coerceIn(0f, 1f))
-        .background(ShelfColors.Success)
-    )
+    Box(Modifier.fillMaxHeight().fillMaxWidth(animated).background(ShelfColors.Accent))
   }
 }
 
@@ -390,6 +448,7 @@ fun ShelfTextField(
   placeholder: String,
   modifier: Modifier = Modifier,
   onDone: () -> Unit = {},
+  leadingIcon: (@Composable () -> Unit)? = null,
 ) {
   var editing by remember { mutableStateOf(false) }
   val surfaceFocus = remember { FocusRequester() }
@@ -412,16 +471,25 @@ fun ShelfTextField(
   if (!editing) {
     ShelfSurface(
       onClick = { editing = true },
-      modifier = modifier.heightIn(min = 56.dp).focusRequester(surfaceFocus),
-      container = ShelfColors.Surface,
+      modifier = modifier.heightIn(min = 64.dp).focusRequester(surfaceFocus),
+      shape = RoundedCornerShape(50),
+      container = Color.White.copy(alpha = 0.10f),
+      focusedContainer = Color.White.copy(alpha = 0.18f),
       focusedScale = 1f, // поле на всю ширину: масштабирование вышло бы за край экрана
     ) {
-      Text(
-        text = value.ifEmpty { placeholder },
-        style = MaterialTheme.typography.bodyLarge,
-        color = if (value.isEmpty()) ShelfColors.OnSurfaceMuted else ShelfColors.OnSurface,
-        modifier = Modifier.padding(horizontal = ShelfSpacing.M, vertical = ShelfSpacing.M).align(Alignment.CenterStart),
-      )
+      Row(
+        Modifier.padding(horizontal = ShelfSpacing.L, vertical = ShelfSpacing.M).align(Alignment.CenterStart),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
+      ) {
+        leadingIcon?.invoke()
+        Text(
+          text = value.ifEmpty { placeholder },
+          style = MaterialTheme.typography.bodyLarge,
+          color = if (value.isEmpty()) ShelfColors.OnSurfaceMuted else ShelfColors.OnSurface,
+          maxLines = 1,
+        )
+      }
     }
   } else {
     BasicTextField(
@@ -441,16 +509,23 @@ fun ShelfTextField(
       modifier =
         modifier
           .focusRequester(inputFocus)
-          .heightIn(min = 56.dp)
-          .clip(RoundedCornerShape(ShelfRadius.Card))
-          .background(ShelfColors.SurfaceRaised)
-          .border(BorderStroke(ShelfFocus.BorderWidth, ShelfColors.Accent), RoundedCornerShape(ShelfRadius.Card)),
+          .heightIn(min = 64.dp)
+          .clip(RoundedCornerShape(50))
+          .background(Color.White.copy(alpha = 0.18f))
+          .border(BorderStroke(ShelfFocus.BorderWidth, ShelfColors.Accent), RoundedCornerShape(50)),
       decorationBox = { inner ->
-        Box(Modifier.padding(horizontal = ShelfSpacing.M, vertical = ShelfSpacing.M)) {
-          if (value.isEmpty()) {
-            Text(placeholder, color = ShelfColors.OnSurfaceMuted, style = MaterialTheme.typography.bodyLarge)
+        Row(
+          Modifier.padding(horizontal = ShelfSpacing.L, vertical = ShelfSpacing.M),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
+        ) {
+          leadingIcon?.invoke()
+          Box {
+            if (value.isEmpty()) {
+              Text(placeholder, color = ShelfColors.OnSurfaceMuted, style = MaterialTheme.typography.bodyLarge)
+            }
+            inner()
           }
-          inner()
         }
       },
     )
@@ -494,4 +569,58 @@ fun ActionMenuDialog(title: String, actions: List<MenuAction>, onDismiss: () -> 
     }
   }
   LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+}
+
+// ---------------------------------------------------------------------- карточка в ленте
+/**
+ * Базовая карточка ленты: масштаб и свечение при фокусе, неактивные карточки слегка затемнены.
+ * [content] получает признак фокуса для собственных эффектов.
+ */
+@Composable
+fun FocusableCard(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  onLongClick: (() -> Unit)? = null,
+  shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(ShelfRadius.Card),
+  dimWhenUnfocused: Boolean = true,
+  content: @Composable BoxScope.(focused: Boolean) -> Unit,
+) {
+  val source = remember { MutableInteractionSource() }
+  val focused by source.collectIsFocusedAsState()
+  val dim by animateFloatAsState(if (focused || !dimWhenUnfocused) 0f else 0.28f, tween(180), label = "dim")
+  ShelfSurface(
+    onClick = onClick,
+    onLongClick = onLongClick,
+    modifier = modifier,
+    shape = shape,
+    interactionSource = source,
+  ) {
+    content(focused)
+    if (dim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+  }
+}
+
+/** Фон приложения: почти чёрный с мягким фиолетовым и синим свечением по углам. */
+@Composable
+fun ShelfBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+  Box(
+    modifier
+      .fillMaxSize()
+      .background(ShelfColors.Background)
+      .background(
+        Brush.radialGradient(
+          listOf(ShelfColors.GlowPurple.copy(alpha = 0.28f), Color.Transparent),
+          center = androidx.compose.ui.geometry.Offset(300f, 100f),
+          radius = 1100f,
+        )
+      )
+      .background(
+        Brush.radialGradient(
+          listOf(ShelfColors.GlowBlue.copy(alpha = 0.22f), Color.Transparent),
+          center = androidx.compose.ui.geometry.Offset(1700f, 1000f),
+          radius = 1000f,
+        )
+      ),
+    content = content,
+  )
 }

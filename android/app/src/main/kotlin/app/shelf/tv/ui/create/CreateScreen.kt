@@ -3,7 +3,16 @@
 package app.shelf.tv.ui.create
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.shelf.tv.ui.designsystem.ShelfRadius
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -30,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -53,20 +64,14 @@ import app.shelf.tv.ui.designsystem.ShelfChip
 import app.shelf.tv.ui.designsystem.ShelfColors
 import app.shelf.tv.ui.designsystem.ShelfSizes
 import app.shelf.tv.ui.designsystem.ShelfSpacing
-import app.shelf.tv.ui.designsystem.ShelfSpinner
-import app.shelf.tv.ui.designsystem.ShelfSurface
+import app.shelf.tv.ui.designsystem.SearchIcon
+import app.shelf.tv.ui.designsystem.FocusableCard
 import app.shelf.tv.ui.designsystem.ShelfTextField
 import app.shelf.tv.ui.requestFocusWhenReady
 
-val ExampleQueries =
-  listOf(
-    "Что-нибудь доброе из американских фильмов 80–90-х, без тяжёлой драмы",
-    "Классика авторского кино: с чего начать знакомство с Бергманом и Тарковским",
-    "Фильмы — победители Каннского фестиваля за последние 20 лет",
-    "Что-то похожее на Ghost in the Shell: киберпанк, сознание и идентичность",
-    "Хорошие мультфильмы, которые можно посмотреть всей семьёй",
-    "Недооценённые американские детективы 90-х",
-  )
+/** Популярные запросы: короткие теги вместо длинных предложений. */
+val PopularQueries =
+  listOf("Классика кино", "Фильмы про космос", "Что-то смешное", "Фильмы как Inception", "Победители Канн")
 
 @Composable
 fun CreateScreen(
@@ -111,14 +116,15 @@ private fun FormStage(
   val focusManager = LocalFocusManager.current
   val inputFocus = remember { FocusRequester() }
   val submitFocus = remember { FocusRequester() }
+  val firstTagFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { inputFocus.requestFocusWhenReady() }
 
   Column(
-    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ShelfSpacing.L),
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = ShelfSpacing.L, bottom = ShelfSpacing.L),
     verticalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
   ) {
     Text(
-      if (collectionTitle == null) "Новая коллекция" else "Изменить «$collectionTitle»",
+      if (collectionTitle == null) "Что бы вы хотели посмотреть?" else "Изменить «$collectionTitle»",
       style = MaterialTheme.typography.displaySmall,
       color = ShelfColors.OnSurface,
     )
@@ -147,28 +153,35 @@ private fun FormStage(
         onValueChange = vm::setQuery,
         placeholder =
           when (state.operation) {
-            Operation.CREATE -> "Опишите, что хотите посмотреть…"
+            Operation.CREATE -> "Например: что-то доброе из 80-х"
             Operation.REFINE -> "Что уточнить? Например: «только до 2000 года»"
             else -> "Что именно добавить? (необязательно)"
           },
         onDone = { focusManager.moveFocus(FocusDirection.Down) },
-        modifier = Modifier.fillMaxWidth().focusRequester(inputFocus).testTag("query-input"),
+        leadingIcon = { SearchIcon(tint = ShelfColors.OnSurfaceMuted) },
+        // «Вниз» из поля всегда ведёт на первый тег, а не на ближайший к центру.
+        modifier =
+          Modifier.fillMaxWidth()
+            .focusRequester(inputFocus)
+            .focusProperties { down = if (state.operation == Operation.CREATE) firstTagFocus else FocusRequester.Default }
+            .testTag("query-input"),
       )
     }
 
     if (state.operation == Operation.CREATE) {
-      Text("Примеры запросов", style = MaterialTheme.typography.titleMedium, color = ShelfColors.OnSurfaceMuted)
+      Text("Популярные запросы", style = MaterialTheme.typography.titleMedium, color = ShelfColors.OnSurfaceMuted)
       FlowRow(
         horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
         verticalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
       ) {
-        ExampleQueries.forEach { example ->
+        PopularQueries.forEachIndexed { index, example ->
           ShelfChip(
             example,
+            modifier = if (index == 0) Modifier.focusRequester(firstTagFocus) else Modifier,
             selected = state.query == example,
             onClick = {
               vm.setQuery(example)
-              // Пример выбран — сразу к главному действию, чтобы не листать параметры.
+              // Запрос выбран — сразу к главному действию.
               focusManager.clearFocus()
               submitFocus.requestFocus()
             },
@@ -177,20 +190,9 @@ private fun FormStage(
       }
     }
 
-    if (state.operation != Operation.REBUILD) {
-      Text("Параметры (необязательно)", style = MaterialTheme.typography.titleMedium, color = ShelfColors.OnSurfaceMuted)
-      Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S), verticalAlignment = Alignment.CenterVertically) {
-        TypeChoice.entries.forEach { choice ->
-          ShelfChip(choice.label, state.typeChoice == choice, { vm.setType(choice) })
-        }
-        Box(Modifier.width(ShelfSpacing.L))
-        listOf(6, 12, 20).forEach { n -> ShelfChip("$n шт.", state.count == n, { vm.setCount(n) }) }
-      }
-    }
-
     state.error?.let { ErrorBanner(it, onRetry = null) }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M), verticalAlignment = Alignment.CenterVertically) {
       ShelfButton(
         text =
           when (state.operation) {
@@ -203,14 +205,13 @@ private fun FormStage(
         primary = state.canSubmit,
         modifier = Modifier.focusRequester(submitFocus).testTag("submit-button"),
       )
-      ShelfButton("Отмена", onClose)
-    }
-    if (!state.canSubmit) {
-      Text(
-        "Введите хотя бы ${state.minLength} символа или выберите пример выше",
-        style = MaterialTheme.typography.labelMedium,
-        color = ShelfColors.OnSurfaceMuted,
-      )
+      if (!state.canSubmit) {
+        Text(
+          "Введите хотя бы ${state.minLength} символа или выберите запрос выше",
+          style = MaterialTheme.typography.labelMedium,
+          color = ShelfColors.OnSurfaceMuted,
+        )
+      }
     }
   }
 }
@@ -221,6 +222,30 @@ private fun OperationChip(label: String, op: Operation, state: CreateUiState, vm
 }
 
 // ---------------------------------------------------------------------------- прогресс
+/** Пока коллекция собирается, пять «постеров» мягко пульсируют по очереди. */
+@Composable
+private fun FormingCollection() {
+  val transition = rememberInfiniteTransition(label = "forming")
+  Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M)) {
+    repeat(5) { index ->
+      val alpha by
+        transition.animateFloat(
+          initialValue = 0.25f,
+          targetValue = 0.8f,
+          animationSpec =
+            infiniteRepeatable(tween(900, delayMillis = index * 140, easing = LinearEasing), RepeatMode.Reverse),
+          label = "poster$index",
+        )
+      Box(
+        Modifier.width(88.dp)
+          .height(132.dp)
+          .clip(RoundedCornerShape(ShelfRadius.Card))
+          .background(Color.White.copy(alpha = alpha * 0.25f))
+      )
+    }
+  }
+}
+
 @Composable
 private fun ProgressStage(title: String, hint: String?, onCancel: (() -> Unit)?) {
   val cancelFocus = remember { FocusRequester() }
@@ -230,7 +255,7 @@ private fun ProgressStage(title: String, hint: String?, onCancel: (() -> Unit)?)
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    ShelfSpinner(size = 72.dp)
+    FormingCollection()
     Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = ShelfSpacing.L))
     hint?.let {
       Text(it, style = MaterialTheme.typography.bodyLarge, color = ShelfColors.OnSurfaceMuted, modifier = Modifier.padding(top = ShelfSpacing.S))
@@ -383,34 +408,31 @@ private fun PreviewTile(
   onToggle: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  ShelfSurface(
-    onClick = onToggle,
-    modifier =
-      modifier
-        .width(ShelfSizes.PosterWidth)
-        .height(ShelfSizes.PosterHeight)
-        .testTag("preview-${added.key}"),
-  ) {
-    PosterImage(added.posterUrl, added.title, Modifier.fillMaxSize())
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (dropped) 0.75f else 0.15f)))
-    Column(Modifier.align(Alignment.BottomStart).padding(ShelfSpacing.S)) {
-      Text(
-        added.title,
-        style = MaterialTheme.typography.labelLarge,
-        color = if (dropped) ShelfColors.OnSurfaceMuted else Color.White,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-      )
-      added.year?.let { Text(it.toString(), style = MaterialTheme.typography.labelMedium, color = ShelfColors.OnSurfaceMuted) }
+  Column(Modifier.width(ShelfSizes.PosterWidth)) {
+    FocusableCard(
+      onClick = onToggle,
+      modifier = modifier.fillMaxWidth().aspectRatio(2f / 3f).testTag("preview-${added.key}"),
+    ) {
+      PosterImage(added.posterUrl, added.title, Modifier.fillMaxSize())
+      if (dropped) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)))
+        Text(
+          "Убрано",
+          style = MaterialTheme.typography.titleMedium,
+          color = ShelfColors.Danger,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.align(Alignment.Center),
+        )
+      }
     }
-    if (dropped) {
-      Text(
-        "Убрано",
-        style = MaterialTheme.typography.titleMedium,
-        color = ShelfColors.Danger,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.align(Alignment.Center),
-      )
-    }
+    Text(
+      added.title,
+      style = MaterialTheme.typography.labelLarge,
+      color = if (dropped) ShelfColors.OnSurfaceMuted else ShelfColors.OnSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.padding(top = ShelfSpacing.S),
+    )
+    added.year?.let { Text(it.toString(), style = MaterialTheme.typography.labelMedium, color = ShelfColors.OnSurfaceMuted) }
   }
 }

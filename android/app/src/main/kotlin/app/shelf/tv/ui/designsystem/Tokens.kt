@@ -5,17 +5,22 @@ import androidx.compose.ui.unit.dp
 
 /** Единые дизайн-токены. Размеры рассчитаны на ТВ 1080p (≈1280×720 dp). */
 object ShelfColors {
-  val Background = Color(0xFF0B0D12)
-  val Surface = Color(0xFF151922)
-  val SurfaceRaised = Color(0xFF1E2430)
-  val OnSurface = Color(0xFFEDEFF4)
-  val OnSurfaceMuted = Color(0xFF9AA3B2)
-  val Accent = Color(0xFFE8B84A)
-  val OnAccent = Color(0xFF1A1405)
+  // Тёмная палитра: почти чёрный с синевой; единственный акцент — лавандовый.
+  val Background = Color(0xFF090A11)
+  val Surface = Color(0xFF14161F)
+  val SurfaceRaised = Color(0xFF1E2130)
+  val OnSurface = Color(0xFFF4F4FA)
+  val OnSurfaceMuted = Color(0xFF9CA0B5)
+  val Accent = Color(0xFFA394FF)
+  val OnAccent = Color(0xFF14102E)
+  val PrimaryContainer = Color(0xFFEAE6FF) // главная кнопка — светлая «таблетка»
+  val OnPrimaryContainer = Color(0xFF17132F)
   val FocusRing = Color(0xFFFFFFFF)
-  val Success = Color(0xFF5BC27A)
-  val Danger = Color(0xFFE5646A)
+  val Success = Accent // «просмотрено» тоже акцентом: второго цвета нет
+  val Danger = Color(0xFFFF7A86)
   val Scrim = Color(0xCC000000)
+  val GlowPurple = Color(0xFF5B3FD6)
+  val GlowBlue = Color(0xFF1E3A8A)
   val PosterPlaceholderA = Color(0xFF2A3142)
   val PosterPlaceholderB = Color(0xFF171B26)
 }
@@ -33,22 +38,22 @@ object ShelfSpacing {
 }
 
 object ShelfRadius {
-  val Card = 12.dp
-  val Chip = 10.dp
-  val Button = 10.dp
+  val Card = 16.dp
+  val Chip = 22.dp
+  val Button = 28.dp
 }
 
 object ShelfSizes {
   val PosterWidth = 152.dp
   val PosterHeight = 228.dp // 2:3
-  val CollectionCardWidth = 340.dp
-  val CollectionCardHeight = 191.dp // 16:9
+  val CollectionCardWidth = 196.dp // портретные карточки главной: 4–5 в видимой области
+  val CollectionCardHeight = 268.dp
   val DetailPosterWidth = 220.dp
   val DetailPosterHeight = 330.dp
   val MinTouchTarget = 48.dp // минимальная высота интерактивного элемента
 }
 
 object ShelfFocus {
-  const val Scale = 1.06f
+  const val Scale = 1.04f
   val BorderWidth = 3.dp
 }

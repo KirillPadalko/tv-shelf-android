@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -36,7 +38,13 @@ import androidx.tv.material3.Text
 import app.shelf.tv.domain.CollectionItem
 import app.shelf.tv.domain.MediaType
 import app.shelf.tv.domain.WatchStatus
+import app.shelf.tv.ui.designsystem.ActionMenuDialog
+import app.shelf.tv.ui.designsystem.BackdropImage
 import app.shelf.tv.ui.designsystem.ConfirmDialog
+import app.shelf.tv.ui.designsystem.MenuAction
+import app.shelf.tv.ui.designsystem.MoreIcon
+import app.shelf.tv.ui.designsystem.ShelfIconButton
+import app.shelf.tv.ui.designsystem.fadeEdges
 import app.shelf.tv.ui.designsystem.DemoBadge
 import app.shelf.tv.ui.designsystem.ErrorBanner
 import app.shelf.tv.ui.designsystem.LoadingState
@@ -68,13 +76,17 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
   }
 
   var confirmExclude by remember { mutableStateOf(false) }
+  var showMore by remember { mutableStateOf(false) }
   val primaryFocus = remember { FocusRequester() }
   LaunchedEffect(Unit) { primaryFocus.requestFocusWhenReady() }
 
   Box(Modifier.fillMaxSize().testTag("detail-screen")) {
-    item.media.backdropUrl?.let { url ->
-      PosterImage(url, item.media.title, Modifier.fillMaxSize().alpha(0.18f))
-    }
+    // Атмосферный фон справа: backdrop, растворяющийся к левому и нижнему краю.
+    BackdropImage(
+      item.media.backdropUrl ?: item.media.posterUrl,
+      item.media.title,
+      Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).alpha(0.55f).fadeEdges(),
+    )
     Row(
       Modifier.fillMaxSize()
         .padding(horizontal = ShelfSpacing.ScreenHorizontal, vertical = ShelfSpacing.ScreenVertical),
@@ -134,11 +146,22 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
         }
         state.error?.let { ErrorBanner(it, onRetry = null) }
         Spacer(Modifier.height(ShelfSpacing.S))
-        Actions(item, viewModel, primaryFocus, onExclude = { confirmExclude = true })
+        Actions(item, viewModel, primaryFocus, onMore = { showMore = true })
       }
     }
   }
 
+  if (showMore) {
+    ActionMenuDialog(
+      title = item.media.title,
+      actions =
+        listOf(
+          MenuAction(if (item.isPinned) "Открепить" else "Закрепить") { viewModel.togglePinned(item) },
+          MenuAction("Убрать из коллекции…", destructive = true) { confirmExclude = true },
+        ),
+      onDismiss = { showMore = false },
+    )
+  }
   if (confirmExclude) {
     ConfirmDialog(
       title = "Исключить из коллекции?",
@@ -154,27 +177,25 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Одна главная кнопка и компактное меню «⋯»: остальные действия не лежат на экране кнопками. */
 @Composable
 private fun Actions(
   item: CollectionItem,
   vm: DetailViewModel,
   primaryFocus: FocusRequester,
-  onExclude: () -> Unit,
+  onMore: () -> Unit,
 ) {
-  FlowRow(
-    horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
-    verticalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
-  ) {
+  Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S), verticalAlignment = Alignment.CenterVertically) {
     // Одна и та же кнопка меняет текст: фокус остаётся на ней после нажатия.
     val watched = item.watchStatus == WatchStatus.WATCHED
     ShelfButton(
-      text = if (watched) "Вернуть в непросмотренные" else "Просмотрено",
+      text = if (watched) "Вернуть в непросмотренные" else "Отметить просмотренным",
       onClick = { vm.setStatus(if (watched) WatchStatus.UNWATCHED else WatchStatus.WATCHED) },
       primary = !watched,
       modifier = Modifier.focusRequester(primaryFocus).testTag(if (watched) "action-unwatch" else "action-watched"),
     )
-    ShelfButton(if (item.isPinned) "Открепить" else "Закрепить", { vm.togglePinned(item) })
-    ShelfButton("Исключить…", onExclude, destructive = true)
+    ShelfIconButton(onClick = onMore, description = "Дополнительные действия", modifier = Modifier.testTag("more-button")) {
+      MoreIcon()
+    }
   }
 }

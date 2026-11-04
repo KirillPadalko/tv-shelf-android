@@ -32,12 +32,15 @@ import androidx.tv.material3.Text
 import app.shelf.tv.domain.CollectionSummary
 import app.shelf.tv.ui.designsystem.ActionMenuDialog
 import app.shelf.tv.ui.designsystem.CollectionCard
+import app.shelf.tv.ui.designsystem.CreateCollectionCard
 import app.shelf.tv.ui.designsystem.ConfirmDialog
 import app.shelf.tv.ui.designsystem.EmptyState
 import app.shelf.tv.ui.designsystem.ErrorBanner
 import app.shelf.tv.ui.designsystem.LoadingState
 import app.shelf.tv.ui.designsystem.MenuAction
-import app.shelf.tv.ui.designsystem.ShelfButton
+import app.shelf.tv.ui.designsystem.SearchIcon
+import app.shelf.tv.ui.designsystem.ShelfIconButton
+import app.shelf.tv.ui.designsystem.ShelfLogo
 import app.shelf.tv.ui.designsystem.ShelfColors
 import app.shelf.tv.ui.designsystem.ShelfSpacing
 import app.shelf.tv.ui.requestFocusWhenReady
@@ -69,8 +72,7 @@ fun HomeScreen(
     initialFocusDone =
       if (hasCollections) {
         val target = state.lastFocusedId?.takeIf { id -> state.collections.any { it.id == id } }
-          ?: state.pinned.firstOrNull()?.id
-          ?: state.others.first().id
+          ?: state.collections.first().id
         requesterFor(target).requestFocusWhenReady()
       } else {
         emptyActionFocus.requestFocusWhenReady()
@@ -83,12 +85,12 @@ fun HomeScreen(
       .testTag("home-screen")
   ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Text(appName, style = MaterialTheme.typography.displaySmall, color = ShelfColors.Accent)
-      if (hasCollections) {
-        ShelfButton("＋ Создать коллекцию", onCreate, primary = true, modifier = Modifier.testTag("create-button"))
+      ShelfLogo(appName)
+      ShelfIconButton(onClick = onCreate, description = "Поиск и создание коллекции", modifier = Modifier.testTag("search-button")) {
+        SearchIcon()
       }
     }
-    Spacer(Modifier.height(ShelfSpacing.M))
+    Spacer(Modifier.height(ShelfSpacing.L))
     state.error?.let {
       ErrorBanner(it, onRetry = viewModel::refresh)
       Spacer(Modifier.height(ShelfSpacing.M))
@@ -107,20 +109,28 @@ fun HomeScreen(
           modifier = Modifier.testTag("empty-state"),
         )
       else ->
-        LazyColumn(
-          state = listState,
-          verticalArrangement = Arrangement.spacedBy(ShelfSpacing.L),
-          contentPadding = PaddingValues(bottom = ShelfSpacing.L),
-        ) {
-          if (state.pinned.isNotEmpty()) {
-            item(key = "pinned") {
-              CollectionRow("Закреплённые", state.pinned, ::requesterFor, viewModel::onFocused, onOpenCollection) { menuFor = it }
+        Column(verticalArrangement = Arrangement.spacedBy(ShelfSpacing.S)) {
+          Text(
+            "Мои коллекции",
+            style = MaterialTheme.typography.headlineMedium,
+            color = ShelfColors.OnSurface,
+            modifier = Modifier.padding(start = FocusOverflow),
+          )
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
+            // Запас под увеличение и свечение карточки при фокусе, чтобы они не обрезались.
+            contentPadding = PaddingValues(vertical = ShelfSpacing.L, horizontal = FocusOverflow),
+          ) {
+            items(state.collections, key = { it.id }) { c ->
+              CollectionCard(
+                collection = c,
+                onClick = { onOpenCollection(c.id) },
+                onLongClick = { menuFor = c },
+                modifier =
+                  Modifier.focusRequester(requesterFor(c.id)).onFocusChanged { if (it.isFocused) viewModel.onFocused(c.id) },
+              )
             }
-          }
-          if (state.others.isNotEmpty()) {
-            item(key = "others") {
-              CollectionRow("Мои коллекции", state.others, ::requesterFor, viewModel::onFocused, onOpenCollection) { menuFor = it }
-            }
+            item(key = "create") { CreateCollectionCard(onCreate) }
           }
         }
     }
@@ -159,37 +169,3 @@ fun HomeScreen(
 
 /** Запас по бокам ряда под увеличение карточки при фокусе, иначе рамка обрезается. */
 private val FocusOverflow = 16.dp
-
-@Composable
-private fun CollectionRow(
-  title: String,
-  collections: List<CollectionSummary>,
-  requesterFor: (String) -> FocusRequester,
-  onFocused: (String) -> Unit,
-  onOpen: (String) -> Unit,
-  onMenu: (CollectionSummary) -> Unit,
-) {
-  Column(verticalArrangement = Arrangement.spacedBy(ShelfSpacing.S)) {
-    Text(
-      title,
-      style = MaterialTheme.typography.headlineSmall,
-      color = ShelfColors.OnSurface,
-      modifier = Modifier.padding(start = FocusOverflow),
-    )
-    LazyRow(
-      horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M),
-      // Запас под увеличение карточки при фокусе, чтобы рамка не обрезалась.
-      contentPadding = PaddingValues(vertical = ShelfSpacing.M, horizontal = FocusOverflow),
-    ) {
-      items(collections, key = { it.id }) { c ->
-        CollectionCard(
-          collection = c,
-          onClick = { onOpen(c.id) },
-          onLongClick = { onMenu(c) },
-          modifier =
-            Modifier.focusRequester(requesterFor(c.id)).onFocusChanged { if (it.isFocused) onFocused(c.id) },
-        )
-      }
-    }
-  }
-}

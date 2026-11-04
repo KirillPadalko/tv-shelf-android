@@ -5,6 +5,8 @@ package app.shelf.tv.ui.designsystem
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -68,10 +70,71 @@ fun ShelfIconButton(
     onClick = onClick,
     modifier = modifier.size(44.dp).semantics { contentDescription = description },
     shape = CircleShape,
-    container = Color.Transparent,
-    focusedContainer = ShelfColors.SurfaceRaised,
+    container = Color.White.copy(alpha = 0.08f),
+    focusedContainer = Color.White.copy(alpha = 0.2f),
     focusedScale = 1.1f,
   ) {
     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center, content = content)
   }
 }
+
+/** Лупа. */
+@Composable
+fun SearchIcon(modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = ShelfColors.OnSurface) {
+  Canvas(modifier.size(size)) {
+    val w = this.size.width
+    drawCircle(tint, radius = w * 0.3f, center = Offset(w * 0.42f, w * 0.42f), style = Stroke(width = w * 0.1f))
+    drawLine(tint, Offset(w * 0.64f, w * 0.64f), Offset(w * 0.9f, w * 0.9f), strokeWidth = w * 0.1f, cap = StrokeCap.Round)
+  }
+}
+
+/** Стрелка «назад». */
+@Composable
+fun BackIcon(modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = ShelfColors.OnSurface) {
+  Canvas(modifier.size(size)) {
+    val w = this.size.width
+    val sw = w * 0.09f
+    drawLine(tint, Offset(w * 0.86f, w * 0.5f), Offset(w * 0.16f, w * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.16f, w * 0.5f), Offset(w * 0.46f, w * 0.2f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.16f, w * 0.5f), Offset(w * 0.46f, w * 0.8f), strokeWidth = sw, cap = StrokeCap.Round)
+  }
+}
+
+/** Треугольник «play» для кнопки «Смотреть». */
+@Composable
+fun PlayIcon(modifier: Modifier = Modifier, size: Dp = 20.dp, tint: Color = ShelfColors.OnPrimaryContainer) {
+  Canvas(modifier.size(size)) {
+    val w = this.size.width
+    val path = Path().apply {
+      moveTo(w * 0.22f, w * 0.12f)
+      lineTo(w * 0.88f, w * 0.5f)
+      lineTo(w * 0.22f, w * 0.88f)
+      close()
+    }
+    drawPath(path, tint, style = Fill)
+  }
+}
+
+/** Логотип Shelf: скруглённый квадрат с «play» и слово. */
+@Composable
+fun ShelfLogo(name: String, modifier: Modifier = Modifier) {
+  androidx.compose.foundation.layout.Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Box(
+      Modifier.size(32.dp).androidxClip(),
+      contentAlignment = Alignment.Center,
+    ) {
+      PlayIcon(size = 16.dp, tint = ShelfColors.OnAccent)
+    }
+    androidx.tv.material3.Text(
+      name,
+      style = androidx.tv.material3.MaterialTheme.typography.headlineSmall,
+      color = ShelfColors.OnSurface,
+      modifier = Modifier.padding(start = 10.dp),
+    )
+  }
+}
+
+private fun Modifier.androidxClip(): Modifier =
+  this.then(
+    Modifier.background(ShelfColors.Accent, androidx.compose.foundation.shape.RoundedCornerShape(9.dp))
+  )
