@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.dev-pgdata/
+build/
+.gradle/
+.idea/
+*.iml
+local.properties
+.DS_Store
