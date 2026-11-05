@@ -74,6 +74,11 @@ PORT="$("${SSH[@]}" "$HOST" "
   echo \$p")"
 echo "  порт backend: $PORT"
 
+# Публичный адрес нужен, чтобы отдавать постеры через сам сервер: image.tmdb.org бывает заблокирован.
+HOST_PUBLIC="${HOST#*@}"
+"${SSH[@]}" "$HOST" "cd '$DIR' && { grep -v '^PUBLIC_BASE_URL=' .env > .env.new || true; } && echo 'PUBLIC_BASE_URL=http://$HOST_PUBLIC:$PORT' >> .env.new && mv .env.new .env && chmod 600 .env"
+echo "  PUBLIC_BASE_URL=http://$HOST_PUBLIC:$PORT"
+
 echo "→ Открытие порта $PORT в ufw (если он включён)"
 "${SSH[@]}" "$HOST" "if command -v ufw >/dev/null 2>&1 && ufw status | grep -q 'Status: active'; then ufw allow $PORT/tcp; else echo '  ufw не активен — пропускаю'; fi"
 

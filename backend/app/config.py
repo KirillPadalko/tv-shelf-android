@@ -17,7 +17,10 @@ class Settings(BaseSettings):
 
     catalog_provider: Literal["tmdb", "demo"] = "tmdb"
     tmdb_api_key: SecretStr = SecretStr("")
-    tmdb_image_base_url: str = "https://image.tmdb.org/t/p/"
+    tmdb_image_base_url: str = "https://image.tmdb.org/t/p/"  # источник картинок для прокси
+    # Публичный адрес этого сервера (например, http://1.2.3.4:8001). Если задан, постеры отдаются
+    # через /images на этом сервере, а не напрямую с image.tmdb.org (он может быть заблокирован).
+    public_base_url: str = ""
 
     llm_provider: Literal["deepseek", "anthropic", "demo"] = "deepseek"
     llm_api_key: SecretStr = SecretStr("")

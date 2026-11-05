@@ -14,6 +14,7 @@ from app.errors import AppError
 from app.llm.base import LlmProvider
 from app.models.entities import User
 from app.services import collections as collection_service
+from app.services.images import ImageProxy
 from app.services.jobs import JobService
 
 INSTALL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -26,6 +27,7 @@ class Container:
     catalog: MovieCatalogProvider
     llm: LlmProvider
     jobs: JobService
+    images: ImageProxy
 
 
 def get_container(request: Request) -> Container:
