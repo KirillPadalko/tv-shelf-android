@@ -61,15 +61,27 @@ else
   echo "  .env создан (права 600)"
 fi
 
-echo "→ Открытие порта 8000 в ufw (если он включён)"
-"${SSH[@]}" "$HOST" 'if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 8000/tcp; else echo "  ufw не активен — пропускаю"; fi'
+echo "→ Выбор свободного порта"
+# Свой прежний контейнер останавливаем: иначе он сам занимает порт при повторном деплое.
+"${SSH[@]}" "$HOST" "cd '$DIR' && docker compose stop backend >/dev/null 2>&1 || true"
+PORT="$("${SSH[@]}" "$HOST" "
+  cd '$DIR'
+  p=\$(grep '^SHELF_PORT=' .env | cut -d= -f2-); p=\${p:-8000}
+  start=\$p
+  while ss -ltn | awk '{print \$4}' | grep -Eq \"[:.]\$p\\\$\"; do p=\$((p+1)); [ \$p -gt \$((start+50)) ] && { echo 'нет свободного порта' >&2; exit 1; }; done
+  if grep -q '^SHELF_PORT=' .env; then sed -i \"s/^SHELF_PORT=.*/SHELF_PORT=\$p/\" .env; else echo \"SHELF_PORT=\$p\" >> .env; fi
+  echo \$p")"
+echo "  порт backend: $PORT"
+
+echo "→ Открытие порта $PORT в ufw (если он включён)"
+"${SSH[@]}" "$HOST" "if command -v ufw >/dev/null 2>&1 && ufw status | grep -q 'Status: active'; then ufw allow $PORT/tcp; else echo '  ufw не активен — пропускаю'; fi"
 
 echo "→ Сборка и запуск контейнеров"
 "${SSH[@]}" "$HOST" "cd '$DIR' && docker compose up -d --build"
 
 echo "→ Ожидание готовности backend"
 for i in $(seq 1 40); do
-  if "${SSH[@]}" "$HOST" "curl -fsS http://localhost:8000/health" 2>/dev/null; then
+  if "${SSH[@]}" "$HOST" "curl -fsS http://localhost:$PORT/health" 2>/dev/null; then
     echo; echo "✅ Backend запущен"; break
   fi
   [ "$i" = 40 ] && { echo; echo "❌ Не поднялся. Логи: ssh $HOST 'cd $DIR && docker compose logs --tail=80 backend'"; exit 1; }
@@ -79,6 +91,6 @@ done
 HOST_ONLY="${HOST#*@}"
 echo
 echo "Дальше:"
-echo "  • Проверка снаружи:   curl http://$HOST_ONLY:8000/health"
+echo "  • Проверка снаружи:   curl http://$HOST_ONLY:$PORT/health"
 echo "  • Сборка APK под VPS: ./deploy/build_apk.sh $HOST"
 echo "  • Логи:               ssh $HOST 'cd $DIR && docker compose logs -f backend'"
