@@ -1,5 +1,6 @@
 """Адаптер LLM на подготовленных ответах. Живой API не вызывается."""
 
+import json
 import logging
 
 import httpx
@@ -77,10 +78,18 @@ def test_prompts_carry_constraints_and_exclusions_but_no_secret():
         avoid=("Выдумка",),
     )
     text = build_user_prompt(req)
-    for needle in ("убери мрачное", "Alpha (1985)", "Beta (1990)", "Выдумка", "…–1999", "removals"):
-        assert needle in text
+    payload = json.loads(text)
+    assert payload["instruction"] == "убери мрачное"
+    assert payload["year_to"] == 1999 and payload["locale"] == "ru"
+    assert payload["existing_collection"]["items"] == [
+        {"title": "Alpha", "year": 1985, "pinned": True}
+    ]
+    assert payload["pinned_titles"] == ["Alpha"]
+    assert payload["excluded_titles"] == [{"title": "Beta", "year": 1990}]
+    assert payload["avoid_titles"] == ["Выдумка"]
     system = build_system_prompt("ru")
-    assert "relevance_reason" in system and "рейтинги" in system
+    for needle in ("relevance_score", "release_year", "рейтинги", "removals", "JSON"):
+        assert needle in system
 
 
 def test_secrets_are_redacted_in_logs():

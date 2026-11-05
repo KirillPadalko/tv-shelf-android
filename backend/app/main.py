@@ -1,12 +1,12 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api import collections, generations
-from app.api.deps import Container, ContainerDep
+from app.api.deps import Container, ContainerDep, require_access_token
 from app.catalog.base import MovieCatalogProvider
 from app.catalog.demo import DemoCatalogProvider
 from app.config import Settings, get_settings
@@ -32,10 +32,24 @@ def build_catalog(settings: Settings) -> MovieCatalogProvider:
             language=settings.metadata_language,
             image_base_url=settings.tmdb_image_base_url,
         )
+    if settings.effective_catalog_provider == "unverified":
+        from app.catalog.unverified import UnverifiedCatalogProvider
+
+        return UnverifiedCatalogProvider()
     return DemoCatalogProvider()
 
 
 def build_llm(settings: Settings) -> LlmProvider:
+    if settings.effective_llm_provider == "deepseek":
+        from app.llm.openai_compat import OpenAiCompatibleLlmProvider
+
+        return OpenAiCompatibleLlmProvider(
+            name="deepseek",
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key.get_secret_value(),
+            model=settings.llm_model,
+            timeout=settings.llm_timeout_seconds,
+        )
     if settings.effective_llm_provider == "anthropic":
         from app.llm.anthropic import AnthropicLlmProvider
 
@@ -107,7 +121,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             is_demo=c.catalog.is_demo or c.llm.is_demo,
         )
 
-    api = APIRouter(prefix="/api/v1")
+    api = APIRouter(prefix="/api/v1", dependencies=[Depends(require_access_token)])
 
     @api.get("/config", response_model=ConfigOut, tags=["system"])
     def config(c: ContainerDep) -> ConfigOut:

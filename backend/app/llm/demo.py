@@ -132,8 +132,25 @@ class DemoLlmProvider:
 
         matched_labels = ", ".join(sorted(tags)) or "общая классика"
         result = {
-            "collection_title": _collection_title(tags),
-            "description": f"Демо-подборка по запросу: {request.prompt.strip()[:200]}",
+            "collection": {
+                "title": _collection_title(tags),
+                "description": f"Демо-подборка по запросу: {request.prompt.strip()[:200]}",
+            },
+            "recommendations": [
+                {
+                    "title": d.title,
+                    "original_title": d.original_title,
+                    "release_year": d.year,
+                    "media_type": d.media_type.value,
+                    "relevance_score": max(50, 95 - i * 2),
+                    "reason": (
+                        f"Демо-режим: подобрано по меткам «{matched_labels}», "
+                        "это не семантический подбор LLM."
+                    ),
+                    "match_tags": sorted(d.tags)[:3],
+                }
+                for i, d in enumerate(picked)
+            ],
             "interpreted_criteria": {
                 "media_types": [m.value for m in request.media_types],
                 "year_from": year_from,
@@ -142,20 +159,8 @@ class DemoLlmProvider:
                 "themes": [t for t in tags if t not in ("warm", "us")],
                 "excluded_traits": ["dark"] if avoid_dark else [],
             },
-            "items": [
-                {
-                    "title": d.title,
-                    "year": d.year,
-                    "media_type": d.media_type.value,
-                    "relevance_reason": (
-                        f"Демо-режим: подобрано по меткам «{matched_labels}», "
-                        "это не семантический подбор LLM."
-                    ),
-                    "position": i + 1,
-                }
-                for i, d in enumerate(picked)
-            ],
             "removals": self._removals(request, year_from, year_to, avoid_dark),
+            "result_status": "success",
         }
         return json.dumps(result, ensure_ascii=False)
 

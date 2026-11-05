@@ -434,10 +434,10 @@ class NavigationFlowTest {
   }
 
   @Test
-  fun demo_collections_are_labeled() {
+  fun unverified_collections_are_labeled() {
     val repo = ScriptedRepository()
     repo.seed("a", "Демо", items)
     launch(repo)
-    rule.onNodeWithText("ДЕМО").assertIsDisplayed()
+    rule.onNodeWithText("НЕ ПРОВЕРЕНО").assertIsDisplayed()
   }
 }

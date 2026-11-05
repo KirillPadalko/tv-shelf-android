@@ -11,27 +11,49 @@
 
 ## Контракт ответа LLM (`schemas/llm_contract.py`)
 
+Формат «DeepSeek Recommendation Engine». Промпт — `app/llm/prompts.py`; на вход модель получает JSON
+(`operation`, `user_query`, `instruction`, `requested_count`, `media_types`, `year_from/to`, `locale`,
+`existing_collection`, `pinned_titles`, `excluded_titles`, `avoid_titles`, `validation_error`), без каталога.
+
 ```json
 {
-  "collection_title": "string, 1..80",
-  "description": "string, 1..300",
-  "interpreted_criteria": {
-    "media_types": ["movie" | "tv" | "animation"],
-    "year_from": 1888..2100 | null,
-    "year_to": 1888..2100 | null,
-    "moods": ["string"], "themes": ["string"],
-    "excluded_traits": ["string"]
-  },
-  "items": [
-    {"title": "string 1..200", "year": 1888..2100, "media_type": "...",
-     "relevance_reason": "string 1..300", "position": 1..N}
-  ]
+  "collection": {"title": "1..80", "description": "1..300", "mood": "…", "interpretation": "…"},
+  "recommendations": [
+    {"title": "на языке locale", "original_title": "…|null", "release_year": 1995,
+     "media_type": "movie|tv|animation", "relevance_score": 0-100,
+     "reason": "1..300", "match_tags": ["…"]}
+  ],
+  "interpreted_criteria": {"media_types": [], "year_from": null, "year_to": null, "moods": [], "themes": [], "excluded_traits": []},
+  "removals": [{"title": "…", "year": 1990, "reason": "…"}],
+  "collection_notes": "…",
+  "result_status": "success | partial | insufficient_candidates"
 }
 ```
 
-Правила: `items` от 1 до `MAX_ITEMS` (по умолчанию 40, запрошенное пользователем число ограничено сверху); `year_from ≤ year_to`; позиции уникальны; пустые строки недопустимы; `extra="forbid"`.
+Правила разбора (все проверки детерминированные, на сервере):
+- Поля, которых нет в контракте (рейтинги, id каталогов, ссылки, постеры), **отбрасываются** и никогда
+  не сохраняются: у них просто нет места в модели. Факты берутся только из каталога.
+- Слишком длинные тексты усекаются до лимита, а не отвергаются. Перепутанный диапазон лет меняется местами.
+- `release_year` может быть `null`: произведение проверяется каталогом по названию. Обязательны
+  `title`, `media_type`, `reason`, `collection.title/description`. Пустой список допустим только при
+  `result_status = insufficient_candidates`.
+- Порядок — по убыванию `relevance_score` (без оценок — как в ответе); `position` назначает сервер.
+- `partial` / `insufficient_candidates` не ошибка: в предпросмотр добавляется предупреждение; если после
+  проверки не осталось ничего — задача завершается кодом `NO_VERIFIED_RESULTS`.
+- `interpreted_criteria` и `removals` — расширения относительно исходной спецификации: по критериям сервер
+  дополнительно проверяет годы и типы по данным каталога, `removals` нужны для refine/rebuild.
 
-Обработка некорректного ответа: невалидный JSON или нарушение схемы → один повтор с добавлением в запрос текста ошибки валидации; после второй неудачи — `FAILED` с `error_code = LLM_INVALID_RESPONSE`. Всего не более `LLM_MAX_CALLS` (по умолчанию 4) обращений к LLM на одну задачу, включая добор.
+Обработка некорректного ответа: невалидный JSON или нарушение схемы → один повтор с текстом ошибки
+валидации; после второй неудачи — `FAILED` с `LLM_INVALID_RESPONSE`. Всего не более `LLM_MAX_CALLS`
+(по умолчанию 4) обращений к LLM на одну задачу.
+
+Проверка по каталогу: сначала ищется название на языке пользователя, затем `original_title`.
+
+## Провайдеры LLM
+`deepseek` (OpenAI-совместимый Chat Completions, режим `json_object`), `anthropic`, `demo`. Выбор —
+`LLM_PROVIDER` + `LLM_API_KEY`; без ключа — демо. Каталог: `tmdb` (есть ключ), `unverified`
+(реальная LLM без TMDB: произведения принимаются как есть, `verified=false`, без постеров и рейтингов,
+в интерфейсе метка «НЕ ПРОВЕРЕНО») или `demo`.
 
 ## Шаги
 

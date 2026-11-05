@@ -9,6 +9,10 @@ plugins {
 //   ./gradlew assembleDebug -PapiBaseUrl=http://192.168.1.10:8000/
 val apiBaseUrl = (project.findProperty("apiBaseUrl") as String?) ?: "http://10.0.2.2:8000/"
 
+// Токен доступа к серверу (если на сервере задан ACCESS_TOKEN): -PaccessToken=...
+// Это защита публичного сервера от случайных обращений, а не полноценная аутентификация.
+val accessToken = (project.findProperty("accessToken") as String?) ?: ""
+
 android {
   namespace = "app.shelf.tv"
   compileSdk = 37
@@ -20,6 +24,7 @@ android {
     versionCode = 1
     versionName = "0.1.0"
     buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+    buildConfigField("String", "ACCESS_TOKEN", "\"$accessToken\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

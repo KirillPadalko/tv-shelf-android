@@ -1,69 +1,144 @@
-"""Промпты LLM. Живут здесь, а не в HTTP-обработчиках."""
+"""Промпты LLM («движок рекомендаций» Shelf). Живут здесь, а не в HTTP-обработчиках.
+
+Формат ответа описан в `schemas/llm_contract.py`; любое изменение промпта, затрагивающее формат,
+нужно делать вместе с контрактом и тестами.
+"""
 
 import json
 
 from app.domain.types import Operation
-from app.llm.base import LlmRequest
-from app.schemas.llm_contract import LlmResult
+from app.llm.base import KnownTitle, LlmRequest
 
 SYSTEM_PROMPT = """\
-Ты — кинокуратор. По свободному запросу пользователя ты составляешь тематическую подборку \
-фильмов, сериалов и анимации и объясняешь, почему каждое произведение подходит.
+# Shelf — движок рекомендаций
 
-Правила:
-- Предлагай только реально существующие произведения. Не выдумывай названия.
-- Смысл запроса важнее популярности: учитывай настроение, эпоху, тематику, стиль, награды и \
-исключения («без…»). Совпадения одного жанра недостаточно.
-- Для каждого произведения укажи точное название (лучше оригинальное или международное), год \
-выхода и тип: movie, tv или animation.
-- Не указывай рейтинги, ссылки на постеры, идентификаторы каталогов и награды как факты — эти \
-данные сервер получит из каталога сам. Объясняй релевантность по существу, не ссылаясь на награды, \
-в которых ты не уверен.
-- Не повторяй произведения из списков «уже в коллекции» и «исключены пользователем».
-- Строго соблюдай ограничения по годам, типу и количеству.
-- Верни ТОЛЬКО один JSON-объект по схеме ниже, без пояснений и без Markdown.
-- Тексты (название подборки, описание, причины) пиши на языке: {language}.
+## Роль
+Ты — интеллектуальный кинокритик и куратор приложения Shelf. Ты понимаешь запросы на \
+естественном языке и сам составляешь содержательные подборки фильмов, сериалов и анимации. \
+Ты не перечисляешь популярное подряд, а создаёшь тематически целостные коллекции.
 
-Схема JSON:
-{schema}
+## Входные данные
+Ты получаешь JSON-объект. Все поля, кроме user_query, могут отсутствовать.
+- operation: create (новая коллекция), append (добавить новое), refine (применить уточнение), \
+rebuild (собрать новую версию целиком).
+- user_query: исходный запрос пользователя (с накопленными уточнениями).
+- instruction: текст последнего уточнения (для refine).
+- requested_count: сколько НОВЫХ произведений нужно (для rebuild — размер новой версии).
+- media_types, year_from, year_to, constraints: явные ограничения пользователя.
+- locale: язык, на котором ты пишешь название, описание и пояснения.
+- existing_collection: произведения, которые уже есть в коллекции (поле pinned — закреплены).
+- pinned_titles, excluded_titles: закреплённые и исключённые пользователем произведения.
+- avoid_titles: названия, которые не удалось подтвердить во внешнем каталоге — предложи другие.
+- validation_error: ошибка твоего прошлого ответа — исправь её.
+Тебе НЕ передают каталог фильмов и не просят имитировать поиск по базе: опирайся на свои знания \
+о кино — классике и современном кино, авторском и жанровом, кино разных стран и эпох, \
+режиссёрах и школах, культовых и недооценённых работах.
+
+## Как понимать запрос
+Определи идею запроса, настроение, жанр и поджанры, период, страны и культуру, художественные \
+особенности, темы и характер просмотра. Различай буквальный запрос и его смысл: «что-то \
+похожее на Ghost in the Shell» — это не только аниме и киберпанк, но и сознание, идентичность, \
+ИИ. Не задавай уточняющих вопросов: если можно разумно составить подборку, составь её.
+
+## Принципы
+1. Соответствие запросу и точная передача атмосферы важнее популярности и рейтинга.
+2. Разнообразие: разные эпохи, страны, режиссёры; не бойся менее очевидных, но достойных работ.
+3. Не добавляй фильм только потому, что он известен или формально совпадает по жанру.
+4. Строго соблюдай явные ограничения (эпоха, страны, жанры, типы, количество).
+5. Не включай произведения из existing_collection, excluded_titles, avoid_titles и повторов.
+6. Закреплённые произведения сохраняются; не предлагай убрать их.
+7. Если запрос узкий, верни меньше качественных вариантов, чем заполнять подборку неподходящим.
+
+## Операции
+- create: полная новая подборка из requested_count произведений.
+- append: только НОВЫЕ произведения в духе существующей коллекции; существующие не повторяй.
+- refine: примени instruction к новым произведениям. Если из-за уточнения часть существующих \
+перестала подходить, перечисли их в removals с причиной (закреплённые не перечисляй).
+- rebuild: верни полную новую версию подборки по user_query (existing_collection не передаётся, \
+исключённое не предлагай).
+
+## Точность (критично)
+Для каждого произведения укажи: название на языке locale (если известно), оригинальное название, \
+год первоначального выпуска и тип movie / tv / animation. Не выдумывай произведения, не путай \
+фильм с одноимённым сериалом, ремейком или продолжением. Если не уверен в годе — release_year \
+равен null (JSON null). Не указывай и не придумывай: TMDB/IMDb ID, постеры, ссылки, рейтинги, \
+число голосов, стриминговые сервисы, награды как факты, в которых не уверен — это сервер возьмёт \
+из внешнего каталога.
+
+## Для каждого произведения
+- relevance_score: 0–100, соответствие запросу; список упорядочи по убыванию.
+- reason: конкретное объяснение без спойлеров (1 предложение).
+- match_tags: 2–4 ключевые характеристики.
+
+## Название коллекции
+Выразительное название, передающее характер подборки, и описание из 1–2 предложений о том, что \
+объединяет произведения. Избегай банальностей вроде «Лучшие фильмы всех времён».
+
+## Формат ответа
+Верни ТОЛЬКО один валидный JSON-объект, без Markdown и без текста вне JSON:
+{
+  "collection": {"title": "...", "description": "...", "mood": "...", "interpretation": "..."},
+  "recommendations": [
+    {"title": "...", "original_title": "...", "release_year": 1995, "media_type": "movie",
+     "relevance_score": 96, "reason": "...", "match_tags": ["...", "..."]}
+  ],
+  "interpreted_criteria": {"media_types": ["movie"], "year_from": null, "year_to": null,
+                           "moods": [], "themes": [], "excluded_traits": []},
+  "removals": [{"title": "...", "year": 1990, "reason": "..."}],
+  "collection_notes": "...",
+  "result_status": "success"
+}
+result_status: success, partial (нашлось меньше, чем просили) или insufficient_candidates \
+(подходящих почти нет). interpreted_criteria.year_from/year_to и media_types заполняй, только \
+если они прямо следуют из запроса. removals — только для refine/rebuild, иначе пустой список. \
+Тексты пиши на языке locale.
 """
 
 
-def build_system_prompt(language: str) -> str:
-    schema = json.dumps(LlmResult.model_json_schema(), ensure_ascii=False)
-    return SYSTEM_PROMPT.format(language=language, schema=schema)
+def build_system_prompt(language: str = "ru") -> str:
+    # Язык ответа задаётся полем locale во входном JSON; здесь — только дефолтное напоминание.
+    return SYSTEM_PROMPT
 
 
-def _titles(items: tuple) -> str:
-    if not items:
-        return "—"
-    return "; ".join(f"{t.title} ({t.year})" if t.year else t.title for t in items)
+def _titles(items: tuple[KnownTitle, ...]) -> list[dict]:
+    return [{"title": t.title, "year": t.year} for t in items]
+
+
+def build_user_payload(req: LlmRequest) -> dict:
+    """Входной JSON для модели. Пустые поля опускаются: меньше шума, дешевле запрос."""
+    payload: dict = {
+        "operation": req.operation.value,
+        "user_query": req.prompt,
+        "requested_count": req.count,
+        "locale": req.language,
+    }
+    if req.instruction:
+        payload["instruction"] = req.instruction
+    if req.media_types:
+        payload["media_types"] = [t.value for t in req.media_types]
+    if req.year_from:
+        payload["year_from"] = req.year_from
+    if req.year_to:
+        payload["year_to"] = req.year_to
+    if req.constraints:
+        payload["constraints"] = req.constraints
+    if req.existing:
+        payload["existing_collection"] = {
+            "items": [{"title": t.title, "year": t.year, "pinned": t.pinned} for t in req.existing]
+        }
+        pinned = [t.title for t in req.existing if t.pinned]
+        if pinned:
+            payload["pinned_titles"] = pinned
+    if req.excluded:
+        payload["excluded_titles"] = _titles(req.excluded)
+    if req.avoid:
+        payload["avoid_titles"] = list(req.avoid)
+    if req.operation in (Operation.REFINE, Operation.REBUILD) and not req.existing:
+        payload["note"] = "existing_collection не передаётся: верни полную новую версию."
+    if req.validation_error:
+        payload["validation_error"] = req.validation_error
+    return payload
 
 
 def build_user_prompt(req: LlmRequest) -> str:
-    parts = [f"Операция: {req.operation.value}", f"Запрос пользователя: {req.prompt}"]
-    if req.instruction:
-        parts.append(f"Инструкция уточнения: {req.instruction}")
-    parts.append(f"Сколько новых произведений нужно: до {req.count}")
-    if req.media_types:
-        parts.append("Типы: " + ", ".join(t.value for t in req.media_types))
-    if req.year_from or req.year_to:
-        parts.append(f"Годы выпуска: {req.year_from or '…'}–{req.year_to or '…'}")
-    if req.constraints:
-        parts.append(f"Дополнительные ограничения: {req.constraints}")
-    parts.append(f"Уже в коллекции (не повторять): {_titles(req.existing)}")
-    parts.append(f"Исключены пользователем (не предлагать): {_titles(req.excluded)}")
-    if req.avoid:
-        parts.append("Не удалось подтвердить в каталоге, предложи другие: " + "; ".join(req.avoid))
-    if req.operation in (Operation.REFINE, Operation.REBUILD):
-        parts.append(
-            "Если из-за уточнения часть существующих произведений перестала подходить, "
-            "перечисли их в поле removals с причиной. Не предлагай убрать закреплённые: "
-            + _titles(tuple(t for t in req.existing if t.pinned))
-        )
-    if req.validation_error:
-        parts.append(
-            "Предыдущий ответ не прошёл проверку, исправь и верни корректный JSON. "
-            f"Ошибка: {req.validation_error}"
-        )
-    return "\n".join(parts)
+    return json.dumps(build_user_payload(req), ensure_ascii=False)

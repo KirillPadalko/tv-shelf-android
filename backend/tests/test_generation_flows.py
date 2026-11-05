@@ -325,8 +325,8 @@ def test_invalid_json_is_retried_once_with_validation_error(api: Api, llm: Scrip
 
 def test_incomplete_and_extra_fields_fail_after_one_retry(api: Api, llm: ScriptedLlm):
     broken = json.loads(llm_json([("Alpha", 1985)]))
-    del broken["items"][0]["relevance_reason"]
-    broken["items"][0]["rating"] = 9.9
+    del broken["recommendations"][0]["reason"]
+    broken["recommendations"][0]["rating"] = 9.9
     llm.responses = [json.dumps(broken), json.dumps(broken), llm_json([("Alpha", 1985)])]
     job = run(api, operation="create", prompt="что-нибудь", count=1)
     assert job["status"] == "FAILED" and job["error_code"] == "LLM_INVALID_RESPONSE"
@@ -415,12 +415,12 @@ def test_refine_requires_existing_collection(api: Api):
 
 # ------------------------------------------------------------ demo / no keys
 def test_missing_api_keys_select_demo_providers():
-    s = Settings(_env_file=None, llm_provider="anthropic", catalog_provider="tmdb")
+    s = Settings(_env_file=None, llm_provider="deepseek", catalog_provider="tmdb")
     assert s.effective_llm_provider == "demo" and s.effective_catalog_provider == "demo"
     assert s.is_demo is True
     assert build_llm(s).is_demo is True
     configured = Settings(_env_file=None, llm_api_key="k", tmdb_api_key="t")
-    assert configured.effective_llm_provider == "anthropic" and configured.is_demo is False
+    assert configured.effective_llm_provider == "deepseek" and configured.is_demo is False
 
 
 def test_full_demo_flow_marks_everything_as_demo_and_unverified(make_client_real_demo):
@@ -444,3 +444,97 @@ def make_client_real_demo(session_factory):
     settings = Settings(_env_file=None)
     container = build_container(settings, session_factory, run_jobs_inline=True)
     return TestClient(create_app(container))
+
+
+# ----------------------------------------------------- DeepSeek / режим без TMDB
+def test_real_llm_without_tmdb_uses_unverified_catalog_and_is_flagged():
+    s = Settings(_env_file=None, llm_api_key="k")
+    assert s.effective_llm_provider == "deepseek"
+    assert s.effective_catalog_provider == "unverified"
+    assert s.is_demo is True  # непроверенные данные помечаются
+    from app.main import build_catalog
+
+    assert build_catalog(s).name == "llm"
+
+
+def test_provider_selection_follows_configuration():
+    assert (
+        Settings(_env_file=None, llm_provider="anthropic", llm_api_key="k").effective_llm_provider
+        == "anthropic"
+    )
+    assert (
+        Settings(_env_file=None, llm_provider="demo", llm_api_key="k").effective_llm_provider
+        == "demo"
+    )
+    assert build_llm(Settings(_env_file=None, llm_api_key="k")).name == "deepseek"
+
+
+def test_unverified_catalog_accepts_llm_items_but_never_claims_verification(session_factory, llm):
+    from fastapi.testclient import TestClient
+
+    from app.catalog.unverified import UnverifiedCatalogProvider
+    from app.main import build_container, create_app
+
+    container = build_container(
+        Settings(_env_file=None),
+        session_factory,
+        catalog=UnverifiedCatalogProvider(),
+        llm=llm,
+        run_jobs_inline=True,
+    )
+    api = Api(TestClient(create_app(container)))
+    llm.responses = [llm_json([("Любой фильм", 1999), ("Другой фильм", 2004)])]
+    col = api.create_collection("что-нибудь", count=2)
+    assert col["is_demo"] is True and col["data_origin"] == "demo"
+    for it in col["items"]:
+        media = it["media"]
+        assert media["verified"] is False and media["source"] == "llm"
+        assert media["poster_url"] is None and media["ratings"] == []
+
+
+def test_original_title_is_used_when_localized_title_is_not_found(api: Api, llm: ScriptedLlm):
+    data = json.loads(llm_json([("Альфа по-русски", 1985)]))
+    data["recommendations"][0]["original_title"] = "Alpha"
+    llm.responses = [json.dumps(data)]
+    job = run(api, operation="create", prompt="что-нибудь", count=1)
+    assert [a["entry"]["title"] for a in job["preview"]["added"]] == ["Alpha"]
+
+
+def test_unknown_year_still_verified_by_title(api: Api, llm: ScriptedLlm):
+    data = json.loads(llm_json([("Alpha", 1985)]))
+    data["recommendations"][0]["release_year"] = None
+    llm.responses = [json.dumps(data)]
+    assert run(api, operation="create", prompt="что-нибудь", count=1)["status"] == "READY"
+
+
+def test_partial_status_adds_warning_and_insufficient_without_items_fails_clearly(
+    api: Api, llm: ScriptedLlm
+):
+    llm.responses = [llm_json([("Alpha", 1985)], status="partial")]
+    job = run(api, operation="create", prompt="узкий запрос", count=1)
+    assert job["status"] == "READY"
+    assert any("меньше подходящих" in w for w in job["preview"]["warnings"])
+
+    empty = json.loads(llm_json([("Alpha", 1985)]))
+    empty.update(recommendations=[], result_status="insufficient_candidates")
+    llm.responses = [json.dumps(empty)]
+    failed = run(api, operation="create", prompt="совсем узкий", count=3)
+    assert failed["status"] == "FAILED" and failed["error_code"] == "NO_VERIFIED_RESULTS"
+
+
+def test_access_token_protects_api_but_not_health(make_client, llm, catalog):
+    client = make_client(llm, catalog, access_token="s3cret-token")
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/config").status_code == 401
+    assert (
+        client.get("/api/v1/collections", headers=HEADERS).json()["error"]["code"]
+        == "ACCESS_TOKEN_REQUIRED"
+    )
+    bad = {**HEADERS, "X-Access-Token": "wrong"}
+    assert client.get("/api/v1/collections", headers=bad).status_code == 401
+    good = {**HEADERS, "X-Access-Token": "s3cret-token"}
+    assert client.get("/api/v1/collections", headers=good).status_code == 200
+
+
+def test_no_access_token_configured_means_open_api(client):
+    assert client.get("/api/v1/config").status_code == 200

@@ -1,3 +1,4 @@
+import hmac
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -39,6 +40,20 @@ def get_session(container: ContainerDep) -> Iterator[Session]:
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def require_access_token(
+    container: ContainerDep,
+    x_access_token: Annotated[str | None, Header()] = None,
+) -> None:
+    """Если на сервере задан ACCESS_TOKEN, клиент обязан прислать его в X-Access-Token.
+
+    Это защита публичного сервера от случайных обращений и расхода платных вызовов LLM, а не
+    полноценная аутентификация: токен зашит в приложение.
+    """
+    expected = container.settings.access_token.get_secret_value()
+    if expected and not (x_access_token and hmac.compare_digest(x_access_token, expected)):
+        raise AppError(401, "ACCESS_TOKEN_REQUIRED", "Нужен корректный X-Access-Token")
 
 
 def get_current_user(

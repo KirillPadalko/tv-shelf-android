@@ -70,14 +70,19 @@ val ShelfJson = Json {
 }
 
 object ApiFactory {
-  fun create(baseUrl: String, installId: String, client: OkHttpClient? = null): ShelfApi {
+  fun create(
+    baseUrl: String,
+    installId: String,
+    client: OkHttpClient? = null,
+    accessToken: String = "",
+  ): ShelfApi {
     val http =
       (client ?: OkHttpClient.Builder()
           .connectTimeout(8, TimeUnit.SECONDS)
           .readTimeout(20, TimeUnit.SECONDS)
           .build())
         .newBuilder()
-        .addInterceptor(installIdInterceptor(installId))
+        .addInterceptor(headersInterceptor(installId, accessToken))
         .build()
     return Retrofit.Builder()
       .baseUrl(baseUrl)
@@ -87,7 +92,9 @@ object ApiFactory {
       .create(ShelfApi::class.java)
   }
 
-  private fun installIdInterceptor(installId: String) = Interceptor { chain ->
-    chain.proceed(chain.request().newBuilder().header("X-Install-Id", installId).build())
+  private fun headersInterceptor(installId: String, accessToken: String) = Interceptor { chain ->
+    val builder = chain.request().newBuilder().header("X-Install-Id", installId)
+    if (accessToken.isNotBlank()) builder.header("X-Access-Token", accessToken)
+    chain.proceed(builder.build())
   }
 }

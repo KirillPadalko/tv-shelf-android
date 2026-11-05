@@ -20,7 +20,7 @@ class DefaultAppContainer(context: Context, baseUrl: String = BuildConfig.API_BA
 
   override val repository: ShelfRepository =
     DefaultShelfRepository(
-      api = ApiFactory.create(baseUrl, installId(context)),
+      api = ApiFactory.create(baseUrl, installId(context), accessToken = BuildConfig.ACCESS_TOKEN),
       dao = database.dao(),
     )
 

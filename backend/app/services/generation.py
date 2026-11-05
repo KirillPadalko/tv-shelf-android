@@ -157,7 +157,7 @@ class GenerationPipeline:
         all_removals: list = []
         warnings: list[str] = []
 
-        seen: set[tuple[str, int]] = set()  # уже рассмотренные предложения LLM
+        seen: set[tuple[str, int | None]] = set()  # уже рассмотренные предложения LLM
 
         for _ in range(MAX_TOPUP_ROUNDS):
             remaining = count - len(accepted)
@@ -219,6 +219,10 @@ class GenerationPipeline:
                 "NO_VERIFIED_RESULTS",
                 "Не удалось подобрать произведения, подтверждённые каталогом. "
                 "Попробуйте переформулировать запрос.",
+            )
+        if first.result_status != "success":
+            warnings.append(
+                "Модель нашла меньше подходящих произведений, чем просили, и не стала добирать неподходящие."
             )
         if len(accepted) < count:
             warnings.append(f"Подтверждено {len(accepted)} из {count} запрошенных произведений.")
@@ -284,11 +288,21 @@ class GenerationPipeline:
             raise PipelineError(exc.code, "LLM недоступна или превышен лимит запросов") from exc
 
     def _verify(self, item: LlmItem) -> tuple[CatalogEntry | None, str]:
+        """Ищет произведение по названию на языке пользователя, затем по оригинальному."""
         try:
-            found = self._catalog.search(item.title, item.year, item.media_type)
-            match = best_match(item.title, item.year, item.media_type, found)
-            if match.entry is None:
-                return None, match.reason
+            names = [item.title]
+            if item.original_title and normalize_title(item.original_title) != normalize_title(
+                item.title
+            ):
+                names.append(item.original_title)
+            match = None
+            for name in names:
+                found = self._catalog.search(name, item.year, item.media_type)
+                match = best_match(name, item.year, item.media_type, found)
+                if match.entry is not None:
+                    break
+            if match is None or match.entry is None:
+                return None, match.reason if match else "not_found"
             entry = self._catalog.details(match.entry.source_id, match.entry.media_type)
         except CatalogUnavailable as exc:
             raise PipelineError("CATALOG_UNAVAILABLE", "Каталог недоступен") from exc
@@ -330,6 +344,11 @@ class GenerationPipeline:
         out: dict[MediaKey, str] = {}
         for r in first_removals:
             item = by_title.get((normalize_title(r.title), r.year))
+            if item is None and r.year is None:  # год не указан — ищем по названию
+                item = next(
+                    (i for i in active if normalize_title(i.title) == normalize_title(r.title)),
+                    None,
+                )
             if item and not item.is_pinned:
                 out[item.key] = r.reason
         if inp.operation == Operation.REFINE:

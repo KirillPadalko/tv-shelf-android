@@ -306,7 +306,7 @@ private fun PreviewStage(state: CreateUiState, stage: CreateStage.Preview, vm: C
         }
         if (preview.isDemo) {
           Text(
-            "Демо-режим: подбор по простым меткам, не LLM; данные не подтверждены каталогом.",
+            "Данные не подтверждены каталогом: постеров и рейтингов нет.",
             style = MaterialTheme.typography.bodyMedium,
             color = ShelfColors.OnSurfaceMuted,
           )

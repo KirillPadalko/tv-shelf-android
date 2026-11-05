@@ -127,23 +127,27 @@ def llm_json(
     removals: list[tuple[str, int, str]] | None = None,
     media_type: str = "movie",
     criteria: dict | None = None,
+    status: str = "success",
 ) -> str:
+    """Ответ LLM в формате DeepSeek Recommendation Engine."""
     return json.dumps(
         {
-            "collection_title": title,
-            "description": "Описание",
-            "interpreted_criteria": criteria or {"media_types": [media_type]},
-            "items": [
+            "collection": {"title": title, "description": "Описание", "mood": "тёплое"},
+            "recommendations": [
                 {
                     "title": t,
-                    "year": y,
+                    "original_title": None,
+                    "release_year": y,
                     "media_type": media_type,
-                    "relevance_reason": f"Подходит: {t}",
-                    "position": i + 1,
+                    "relevance_score": 95 - i,
+                    "reason": f"Подходит: {t}",
+                    "match_tags": ["тег"],
                 }
                 for i, (t, y) in enumerate(items)
             ],
+            "interpreted_criteria": criteria or {"media_types": [media_type]},
             "removals": [{"title": t, "year": y, "reason": r} for t, y, r in (removals or [])],
+            "result_status": status,
         },
         ensure_ascii=False,
     )

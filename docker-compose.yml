@@ -1,11 +1,13 @@
-# Локальный запуск backend + PostgreSQL:  docker compose up --build
-# Ключи берутся из .env (см. .env.example). Без ключей backend стартует в демо-режиме.
+# Backend + PostgreSQL:  docker compose up -d --build
+# Секреты и настройки — в .env рядом с этим файлом (см. .env.example). Без ключей сервис стартует
+# в демо-режиме. База доступна только внутри сети compose (порт наружу не публикуется).
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: shelf
-      POSTGRES_PASSWORD: shelf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shelf}
       POSTGRES_DB: shelf
     volumes:
       - shelf-pgdata:/var/lib/postgresql/data
@@ -17,16 +19,23 @@ services:
 
   backend:
     build: ./backend
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://shelf:shelf@db:5432/shelf
+      DATABASE_URL: postgresql+psycopg://shelf:${POSTGRES_PASSWORD:-shelf}@db:5432/shelf
     ports:
-      - "8000:8000"
+      - "${SHELF_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
 volumes:
   shelf-pgdata:

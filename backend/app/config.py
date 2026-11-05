@@ -19,10 +19,11 @@ class Settings(BaseSettings):
     tmdb_api_key: SecretStr = SecretStr("")
     tmdb_image_base_url: str = "https://image.tmdb.org/t/p/"
 
-    llm_provider: Literal["anthropic", "demo"] = "anthropic"
+    llm_provider: Literal["deepseek", "anthropic", "demo"] = "deepseek"
     llm_api_key: SecretStr = SecretStr("")
-    llm_model: str = "claude-sonnet-5-5"
-    llm_timeout_seconds: float = 60.0
+    llm_model: str = "deepseek-chat"
+    llm_base_url: str = "https://api.deepseek.com"  # для deepseek и других OpenAI-совместимых
+    llm_timeout_seconds: float = 90.0
     llm_max_calls: int = Field(default=4, ge=1, le=10)
 
     max_items: int = Field(default=40, ge=1, le=100)
@@ -31,22 +32,27 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: Literal["json", "text"] = "text"
 
+    # Токен доступа к API. Если задан, все /api/v1/* требуют заголовок X-Access-Token.
+    access_token: SecretStr = SecretStr("")
+
     @property
-    def effective_catalog_provider(self) -> Literal["tmdb", "demo"]:
-        if self.catalog_provider == "tmdb" and self.tmdb_api_key.get_secret_value():
-            return "tmdb"
+    def effective_llm_provider(self) -> Literal["deepseek", "anthropic", "demo"]:
+        if self.llm_provider != "demo" and self.llm_api_key.get_secret_value():
+            return self.llm_provider
         return "demo"
 
     @property
-    def effective_llm_provider(self) -> Literal["anthropic", "demo"]:
-        if self.llm_provider == "anthropic" and self.llm_api_key.get_secret_value():
-            return "anthropic"
-        return "demo"
+    def effective_catalog_provider(self) -> Literal["tmdb", "unverified", "demo"]:
+        if self.catalog_provider == "tmdb" and self.tmdb_api_key.get_secret_value():
+            return "tmdb"
+        # Реальная LLM без TMDB: произведения принимаются как есть и помечаются непроверенными
+        # (без постеров и рейтингов). Это временный режим до подключения TMDB.
+        return "unverified" if self.effective_llm_provider != "demo" else "demo"
 
     @property
     def is_demo(self) -> bool:
         """Демо-режим, если хотя бы один из внешних источников не настроен."""
-        return "demo" in (self.effective_catalog_provider, self.effective_llm_provider)
+        return self.effective_catalog_provider != "tmdb" or self.effective_llm_provider == "demo"
 
 
 @lru_cache

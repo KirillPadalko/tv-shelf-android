@@ -11,6 +11,10 @@ COPY alembic ./alembic
 COPY app ./app
 
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+
+# Приложение работает не от root.
+RUN useradd --system --no-create-home shelf
+USER shelf
 EXPOSE 8000
 
 # Миграции применяются при каждом старте; затем запускается API.

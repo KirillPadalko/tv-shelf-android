@@ -321,7 +321,7 @@ fun DemoBadge(modifier: Modifier = Modifier) {
       .border(BorderStroke(1.dp, ShelfColors.Accent), RoundedCornerShape(6.dp))
       .padding(horizontal = 8.dp, vertical = 2.dp)
   ) {
-    Text("ДЕМО", color = ShelfColors.Accent, style = MaterialTheme.typography.labelMedium)
+    Text("НЕ ПРОВЕРЕНО", color = ShelfColors.Accent, style = MaterialTheme.typography.labelMedium)
   }
 }
 

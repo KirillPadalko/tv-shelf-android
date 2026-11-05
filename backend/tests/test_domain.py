@@ -123,14 +123,15 @@ def test_parse_accepts_fenced_json():
 @pytest.mark.parametrize(
     "mutate, fragment",
     [
-        (lambda d: d.update(items=[]), "items"),
-        (lambda d: d.update(extra_field=1), "extra_field"),
-        (lambda d: d["items"][0].update(year=1700), "year"),
-        (lambda d: d["items"][0].update(media_type="documentary"), "media_type"),
-        (lambda d: d["items"][0].update(relevance_reason=""), "relevance_reason"),
-        (lambda d: d["items"][0].update(rating=9.1), "rating"),  # LLM не вправе давать рейтинги
-        (lambda d: d["interpreted_criteria"].update(year_from=2000, year_to=1990), "year_from"),
-        (lambda d: d.update(collection_title=""), "collection_title"),
+        (lambda d: d.update(recommendations=[]), "recommendations"),
+        (lambda d: d["recommendations"][0].update(release_year=1700), "release_year"),
+        (lambda d: d["recommendations"][0].update(media_type="documentary"), "media_type"),
+        (lambda d: d["recommendations"][0].update(reason=""), "reason"),
+        (lambda d: d["recommendations"][0].pop("title"), "title"),
+        (lambda d: d["collection"].update(title=""), "title"),
+        (lambda d: d["collection"].pop("description"), "description"),
+        (lambda d: d.update(result_status="great"), "result_status"),
+        (lambda d: d["recommendations"][0].update(relevance_score=150), "relevance_score"),
     ],
 )
 def test_parse_rejects_contract_violations(mutate, fragment):
@@ -141,11 +142,53 @@ def test_parse_rejects_contract_violations(mutate, fragment):
     assert fragment in str(exc.value)
 
 
-def test_parse_rejects_duplicate_positions_and_garbage():
-    data = json.loads(llm_json([("Alpha", 1985), ("Beta", 1990)]))
-    data["items"][1]["position"] = 1
-    with pytest.raises(InvalidLlmResponse):
-        parse_llm_result(json.dumps(data))
+def test_extra_fields_are_dropped_not_trusted():
+    """Рейтинги, id и ссылки от LLM не ломают разбор, но и не попадают в результат."""
+    data = json.loads(llm_json([("Alpha", 1985)]))
+    data["recommendations"][0].update(rating=9.9, tmdb_id=603, poster_url="http://x/y.jpg")
+    data["unexpected"] = {"a": 1}
+    result = parse_llm_result(json.dumps(data))
+    dumped = json.dumps(result.model_dump(mode="json"))
+    assert "9.9" not in dumped and "603" not in dumped and "poster" not in dumped
+
+
+def test_long_texts_are_trimmed_instead_of_rejected():
+    data = json.loads(llm_json([("Alpha", 1985)]))
+    data["recommendations"][0]["reason"] = "я" * 900
+    data["collection"]["title"] = "Т" * 300
+    result = parse_llm_result(json.dumps(data))
+    assert len(result.recommendations[0].reason) == 300
+    assert len(result.collection.title) == 80
+
+
+def test_unknown_year_is_allowed_and_swapped_year_range_is_repaired():
+    data = json.loads(llm_json([("Alpha", 1985)], criteria={"year_from": 1999, "year_to": 1980}))
+    data["recommendations"][0]["release_year"] = None
+    result = parse_llm_result(json.dumps(data))
+    assert result.items[0].year is None
+    assert (result.interpreted_criteria.year_from, result.interpreted_criteria.year_to) == (
+        1980,
+        1999,
+    )
+
+
+def test_items_are_ordered_by_relevance_score_then_by_response_order():
+    data = json.loads(llm_json([("A", 1990), ("B", 1991), ("C", 1992)]))
+    for rec, score in zip(data["recommendations"], (60, 99, 80), strict=True):
+        rec["relevance_score"] = score
+    assert [i.title for i in parse_llm_result(json.dumps(data)).items] == ["B", "C", "A"]
+    for rec in data["recommendations"]:
+        rec.pop("relevance_score")
+    assert [i.title for i in parse_llm_result(json.dumps(data)).items] == ["A", "B", "C"]
+
+
+def test_empty_recommendations_only_allowed_when_status_says_so():
+    ok = json.loads(llm_json([("Alpha", 1985)]))
+    ok.update(recommendations=[], result_status="insufficient_candidates")
+    assert parse_llm_result(json.dumps(ok)).items == []
+
+
+def test_parse_rejects_garbage():
     for garbage in ["", "no json here", "{broken", "[1, 2]"]:
         with pytest.raises(InvalidLlmResponse):
             parse_llm_result(garbage)

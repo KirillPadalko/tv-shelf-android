@@ -326,6 +326,27 @@ class DefaultShelfRepositoryTest {
   }
 
   @Test
+  fun access_token_header_is_sent_only_when_configured() = runTest {
+    server.enqueue(json("""{"items":[]}"""))
+    server.enqueue(json("""{"items":[]}"""))
+    val open = DefaultShelfRepository(ApiFactory.create(server.url("/").toString(), "install-test-0001"), dao)
+    val protected = DefaultShelfRepository(
+      ApiFactory.create(server.url("/").toString(), "install-test-0001", accessToken = "tok-123"), dao
+    )
+    open.refreshCollections()
+    protected.refreshCollections()
+    assertNull(server.takeRequest().getHeader("X-Access-Token"))
+    assertEquals("tok-123", server.takeRequest().getHeader("X-Access-Token"))
+  }
+
+  @Test
+  fun rejected_access_token_becomes_a_readable_server_error() = runTest {
+    server.enqueue(json("""{"error":{"code":"ACCESS_TOKEN_REQUIRED","message":"Нужен корректный X-Access-Token"}}""", 401))
+    val e = repo.refreshCollections().exceptionOrNull() as ShelfError.Server
+    assertEquals("ACCESS_TOKEN_REQUIRED", e.code)
+  }
+
+  @Test
   fun garbage_body_is_reported_clearly_instead_of_crashing() = runTest {
     server.enqueue(MockResponse().setResponseCode(200).setBody("<html>proxy login</html>"))
     val e = repo.refreshCollections().exceptionOrNull() as ShelfError.Unexpected
