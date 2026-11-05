@@ -31,12 +31,13 @@ echo "→ Проверка Docker на сервере"
 
 echo "→ Копирование проекта в $DIR (без android, .env, тестов и кэшей)"
 "${SSH[@]}" "$HOST" "mkdir -p '$DIR'"
-tar czf - -C "$ROOT" \
+# COPYFILE_DISABLE и --no-xattrs: без служебных macOS-файлов «._имя» (они бинарные и ломают Alembic).
+COPYFILE_DISABLE=1 tar --no-xattrs --exclude='._*' -czf - -C "$ROOT" \
   --exclude='./android' --exclude='./dist' --exclude='./.git' --exclude='./docs' \
   --exclude='./backend/.venv' --exclude='./backend/.dev-pgdata' --exclude='./backend/tests' \
   --exclude='*/__pycache__' --exclude='*/.pytest_cache' --exclude='*/.ruff_cache' \
   --exclude='.env' --exclude='.DS_Store' \
-  . | "${SSH[@]}" "$HOST" "tar xzf - -C '$DIR'"
+  . | "${SSH[@]}" "$HOST" "tar xzf - -C '$DIR' && find '$DIR' -name '._*' -type f -delete"
 
 echo "→ Настройка .env на сервере"
 if "${SSH[@]}" "$HOST" "test -f '$DIR/.env'"; then
