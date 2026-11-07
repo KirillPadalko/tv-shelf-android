@@ -332,13 +332,10 @@ private fun PreviewStage(state: CreateUiState, stage: CreateStage.Preview, vm: C
     state.error?.let { item { ErrorBanner(it, onRetry = null) } }
 
     if (preview.added.isNotEmpty()) {
-      item {
-        Text(
-          if (isCreate) "Нажмите OK на произведении, чтобы убрать его из подборки"
-          else "Будет добавлено · OK — убрать из добавления",
-          style = MaterialTheme.typography.titleMedium,
-          color = ShelfColors.OnSurfaceMuted,
-        )
+      if (!isCreate) {
+        item {
+          Text("Будет добавлено", style = MaterialTheme.typography.titleMedium, color = ShelfColors.OnSurfaceMuted)
+        }
       }
       item {
         LazyRow(
@@ -349,7 +346,9 @@ private fun PreviewStage(state: CreateUiState, stage: CreateStage.Preview, vm: C
             PreviewTile(
               added = added,
               dropped = added.key in state.dropped,
-              onToggle = { vm.toggleDropped(added.key) },
+              // OK на произведении в предпросмотре пока ничего не делает: до сохранения
+              // фильма нет в коллекции, открывать нечего (убрать его можно уже в коллекции).
+              onToggle = {},
               modifier = Modifier.onFocusChanged { if (it.isFocused) focusedReason = added.reason },
             )
           }
@@ -369,7 +368,7 @@ private fun PreviewStage(state: CreateUiState, stage: CreateStage.Preview, vm: C
     if (preview.removed.isNotEmpty()) {
       item {
         Text(
-          "Предлагается убрать из коллекции · OK — подтвердить удаление",
+          "Предлагается убрать из коллекции",
           style = MaterialTheme.typography.titleMedium,
           color = ShelfColors.OnSurfaceMuted,
         )

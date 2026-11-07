@@ -266,15 +266,17 @@ class NavigationFlowTest {
   }
 
   @Test
-  fun user_can_drop_an_added_item_from_the_preview() {
+  fun ok_on_a_preview_item_does_nothing_and_there_is_no_hint_text() {
     val repo = ScriptedRepository()
     openRebuildPreview(repo)
+    rule.onAllNodesWithText("OK", substring = true).assertCountEquals(0) // подсказок про OK нет
     focusAndPressOk(rule.onNodeWithTag("preview-demo:Дельта"))
-    rule.onNodeWithText("Убрано").assertExists()
-    rule.onNodeWithText("Применить (+1, −0)").assertExists()
+    rule.onAllNodesWithText("Убрано").assertCountEquals(0) // фильм не убран
+    rule.onNodeWithText("Применить (+2, −0)").assertExists()
+    rule.onNodeWithTag("preview-stage").assertIsDisplayed() // остались на предпросмотре
     focusAndPressOk(rule.onNodeWithTag("accept-button"))
     waitForTag("collection-showcase")
-    assertEquals(listOf("demo:Дельта"), repo.inner.lastExcluded)
+    assertEquals(emptyList<String>(), repo.inner.lastExcluded) // ничего не исключено
   }
 
   @Test
