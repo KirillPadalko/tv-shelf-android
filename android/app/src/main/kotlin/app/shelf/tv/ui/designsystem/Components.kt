@@ -87,6 +87,7 @@ fun ShelfSurface(
   focusedContainer: Color = ShelfColors.SurfaceRaised,
   focusedScale: Float = ShelfFocus.Scale,
   glow: Boolean = true,
+  restBorder: Color? = null,
   interactionSource: MutableInteractionSource? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
@@ -108,6 +109,9 @@ fun ShelfSurface(
     scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale),
     border =
       ClickableSurfaceDefaults.border(
+        border =
+          if (restBorder != null) Border(BorderStroke(ShelfFocus.HairlineWidth, restBorder), shape = shape)
+          else Border.None,
         focusedBorder =
           Border(BorderStroke(ShelfFocus.BorderWidth, ShelfColors.FocusRing.copy(alpha = 0.9f)), shape = shape)
       ),
@@ -121,6 +125,10 @@ fun ShelfSurface(
 }
 
 // ------------------------------------------------------------------------------ кнопки
+/**
+ * Кнопка. Главная — почти белая «таблетка» с тёмным текстом; остальные — «стекло»: прозрачная
+ * заливка и тонкая кромка, в фокусе светлеют и получают рамку. Ничего тяжёлого и цветного.
+ */
 @Composable
 fun ShelfButton(
   text: String,
@@ -130,24 +138,19 @@ fun ShelfButton(
   destructive: Boolean = false,
   leading: (@Composable () -> Unit)? = null,
 ) {
-  val container =
-    when {
-      primary -> ShelfColors.PrimaryContainer
-      else -> Color.White.copy(alpha = 0.08f)
-    }
-  val focused = if (primary) Color.White else Color.White.copy(alpha = 0.16f)
   ShelfSurface(
     onClick = onClick,
-    modifier = modifier.heightIn(min = ShelfSizes.MinTouchTarget),
+    modifier = modifier.heightIn(min = 52.dp),
     shape = RoundedCornerShape(ShelfRadius.Button),
-    container = container,
-    focusedContainer = focused,
-    focusedScale = 1.04f,
+    container = if (primary) ShelfColors.PrimaryContainer else ShelfColors.Glass,
+    focusedContainer = if (primary) Color.White else ShelfColors.GlassFocused,
+    focusedScale = 1.03f,
+    restBorder = if (primary) null else ShelfColors.Hairline,
   ) {
     Row(
-      Modifier.padding(horizontal = 22.dp, vertical = 12.dp).align(Alignment.Center),
+      Modifier.padding(horizontal = 28.dp, vertical = 14.dp).align(Alignment.Center),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       leading?.invoke()
       Text(
@@ -165,36 +168,32 @@ fun ShelfButton(
   }
 }
 
+/** Тег/переключатель: контурная «таблетка»; выбранный — с акцентной кромкой и лёгкой заливкой. */
 @Composable
 fun ShelfChip(
   text: String,
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  focusedScale: Float = 1.04f,
+  focusedScale: Float = 1.03f,
 ) {
   ShelfSurface(
     onClick = onClick,
     focusedScale = focusedScale,
     modifier = modifier.heightIn(min = 44.dp),
     shape = RoundedCornerShape(ShelfRadius.Chip),
-    container = if (selected) ShelfColors.Accent.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.08f),
-    focusedContainer = if (selected) ShelfColors.Accent.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.16f),
+    container = if (selected) ShelfColors.Accent.copy(alpha = 0.16f) else Color.Transparent,
+    focusedContainer = if (selected) ShelfColors.Accent.copy(alpha = 0.3f) else ShelfColors.GlassFocused,
+    restBorder = if (selected) ShelfColors.Accent.copy(alpha = 0.7f) else ShelfColors.Hairline,
+    glow = false,
   ) {
-    Row(
-      modifier = Modifier.padding(horizontal = ShelfSpacing.M, vertical = ShelfSpacing.S).align(Alignment.Center),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      if (selected) {
-        Text("✓ ", color = ShelfColors.Accent, style = MaterialTheme.typography.labelMedium)
-      }
-      Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (selected) ShelfColors.Accent else ShelfColors.OnSurface,
-        maxLines = 1,
-      )
-    }
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelMedium,
+      color = if (selected) ShelfColors.Accent else ShelfColors.OnSurface,
+      maxLines = 1,
+      modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).align(Alignment.Center),
+    )
   }
 }
 

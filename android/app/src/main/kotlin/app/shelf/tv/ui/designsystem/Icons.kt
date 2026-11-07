@@ -70,9 +70,11 @@ fun ShelfIconButton(
     onClick = onClick,
     modifier = modifier.size(44.dp).semantics { contentDescription = description },
     shape = CircleShape,
-    container = Color.White.copy(alpha = 0.08f),
-    focusedContainer = Color.White.copy(alpha = 0.2f),
-    focusedScale = 1.1f,
+    container = ShelfColors.Glass,
+    focusedContainer = ShelfColors.GlassFocused,
+    focusedScale = 1.08f,
+    restBorder = ShelfColors.Hairline,
+    glow = false,
   ) {
     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center, content = content)
   }

@@ -13,7 +13,10 @@ object ShelfColors {
   val OnSurfaceMuted = Color(0xFF9CA0B5)
   val Accent = Color(0xFFA394FF)
   val OnAccent = Color(0xFF14102E)
-  val PrimaryContainer = Color(0xFFEAE6FF) // главная кнопка — светлая «таблетка»
+  val PrimaryContainer = Color(0xFFF6F4FF) // главная кнопка — почти белая «таблетка»
+  val Hairline = Color(0x24FFFFFF) // тонкая кромка в покое (14% белого)
+  val Glass = Color(0x14FFFFFF) // «стекло»: заливка вторичных кнопок (8%)
+  val GlassFocused = Color(0x2EFFFFFF) // она же в фокусе (18%)
   val OnPrimaryContainer = Color(0xFF17132F)
   val FocusRing = Color(0xFFFFFFFF)
   val Success = Accent // «просмотрено» тоже акцентом: второго цвета нет
@@ -55,5 +58,6 @@ object ShelfSizes {
 
 object ShelfFocus {
   const val Scale = 1.04f
-  val BorderWidth = 3.dp
+  val BorderWidth = 2.dp
+  val HairlineWidth = 1.dp // тонкая кромка «стеклянных» кнопок в покое
 }
