@@ -112,11 +112,12 @@ class NavigationFlowTest {
   }
 
   @Test
-  fun search_icon_on_home_opens_the_search_form() {
+  fun create_card_is_the_single_entry_point_and_there_is_no_duplicate_search_icon() {
     val repo = ScriptedRepository()
     repo.seed("a", "Первая", items)
     launch(repo)
-    focusAndPressOk(rule.onNodeWithTag("search-button"))
+    rule.onAllNodesWithTag("search-button").assertCountEquals(0)
+    focusAndPressOk(rule.onNodeWithTag("create-card"))
     waitForTag("create-screen")
   }
 

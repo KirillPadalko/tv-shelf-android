@@ -38,8 +38,6 @@ import app.shelf.tv.ui.designsystem.EmptyState
 import app.shelf.tv.ui.designsystem.ErrorBanner
 import app.shelf.tv.ui.designsystem.LoadingState
 import app.shelf.tv.ui.designsystem.MenuAction
-import app.shelf.tv.ui.designsystem.SearchIcon
-import app.shelf.tv.ui.designsystem.ShelfIconButton
 import app.shelf.tv.ui.designsystem.ShelfLogo
 import app.shelf.tv.ui.designsystem.ShelfColors
 import app.shelf.tv.ui.designsystem.ShelfSpacing
@@ -84,12 +82,9 @@ fun HomeScreen(
       .padding(horizontal = ShelfSpacing.ScreenHorizontal, vertical = ShelfSpacing.ScreenVertical)
       .testTag("home-screen")
   ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      ShelfLogo(appName)
-      ShelfIconButton(onClick = onCreate, description = "Поиск и создание коллекции", modifier = Modifier.testTag("search-button")) {
-        SearchIcon()
-      }
-    }
+    // Одна точка входа в создание — карточка «＋ Создать» в ленте: поиска по коллекциям пока нет,
+    // поэтому отдельной лупы в шапке нет (она вела бы туда же).
+    ShelfLogo(appName, Modifier.padding(start = FocusOverflow))
     Spacer(Modifier.height(ShelfSpacing.L))
     state.error?.let {
       ErrorBanner(it, onRetry = viewModel::refresh)

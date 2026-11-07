@@ -2,9 +2,14 @@ package app.shelf.tv.ui.designsystem
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.shelf.tv.R
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
@@ -23,17 +28,43 @@ private val ShelfColorScheme =
     error = ShelfColors.Danger,
   )
 
+/**
+ * Manrope (SIL OFL): современный геометрический гротеск с полной кириллицей. Один вариативный файл
+ * на все начертания; вариативные оси поддерживаются с Android 8 (minSdk 26).
+ */
+@OptIn(ExperimentalTextApi::class)
+private fun manrope(weight: Int, style: FontWeight) =
+  Font(R.font.manrope, weight = style, variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+val ShelfFontFamily =
+  FontFamily(
+    manrope(400, FontWeight.Normal),
+    manrope(500, FontWeight.Medium),
+    manrope(600, FontWeight.SemiBold),
+    manrope(700, FontWeight.Bold),
+    manrope(800, FontWeight.ExtraBold),
+  )
+
 // Текст рассчитан на просмотр с расстояния: ничего мельче 14sp.
+private fun style(size: Int, weight: FontWeight, line: Int, spacing: Double = 0.0) =
+  TextStyle(
+    fontFamily = ShelfFontFamily,
+    fontSize = size.sp,
+    fontWeight = weight,
+    lineHeight = line.sp,
+    letterSpacing = spacing.sp,
+  )
+
 private val ShelfTypography =
   Typography(
-    displaySmall = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, lineHeight = 46.sp),
-    headlineMedium = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold, lineHeight = 36.sp),
-    headlineSmall = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.SemiBold, lineHeight = 30.sp),
-    titleMedium = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Medium, lineHeight = 24.sp),
-    bodyLarge = TextStyle(fontSize = 18.sp, lineHeight = 26.sp),
-    bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
-    labelLarge = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
-    labelMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp),
+    displaySmall = style(38, FontWeight.ExtraBold, 44, -0.6),
+    headlineMedium = style(29, FontWeight.Bold, 36, -0.4),
+    headlineSmall = style(23, FontWeight.Bold, 30, -0.2),
+    titleMedium = style(17, FontWeight.SemiBold, 24),
+    bodyLarge = style(17, FontWeight.Medium, 26),
+    bodyMedium = style(15, FontWeight.Medium, 22),
+    labelLarge = style(15, FontWeight.SemiBold, 20, 0.2),
+    labelMedium = style(13, FontWeight.SemiBold, 18, 0.2),
   )
 
 @Composable
