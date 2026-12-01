@@ -3,6 +3,7 @@
 #
 #   ./deploy/publish_apk.sh root@89.125.30.60 [домен]        # домен по умолчанию mesh-online.org
 #   RESET_AUTH=1 ./deploy/publish_apk.sh root@89.125.30.60   # сменить логин/пароль страницы
+#   NO_AUTH=1 ./deploy/publish_apk.sh ...                    # страница БЕЗ пароля (в APK зашит ключ API!)
 #   APK=путь/к/файлу.apk ./deploy/publish_apk.sh ...         # другой APK (по умолчанию dist/shelf-debug-vps.apk)
 #
 # Что делает на сервере:
@@ -45,10 +46,12 @@ echo "→ Проверка Caddy ($CADDY) и Caddyfile"
 HAS_BLOCK=no
 "${SSH[@]}" "$HOST" "docker exec '$CADDY' grep -q 'shelf-tv (managed' /etc/caddy/Caddyfile" && HAS_BLOCK=yes
 NEED_AUTH=no
-if [ "$HAS_BLOCK" = no ] || [ "${RESET_AUTH:-0}" = 1 ]; then NEED_AUTH=yes; fi
+if [ "$HAS_BLOCK" = no ] || [ "${RESET_AUTH:-0}" = 1 ] || [ "${NO_AUTH:-0}" = 1 ]; then NEED_AUTH=yes; fi
 
 USER_=""; PW=""; HASH=""
-if [ "$NEED_AUTH" = yes ]; then
+if [ "${NO_AUTH:-0}" = 1 ]; then
+  echo "→ Режим NO_AUTH: страница /tv будет открыта без пароля"
+elif [ "$NEED_AUTH" = yes ]; then
   echo "→ Доступ к странице /tv (basic-auth)"
   read -r -p "  Логин [shelf]: " USER_; USER_="${USER_:-shelf}"
   read -r -s -p "  Пароль (не короче 8 символов, ввод скрыт): " PW; echo
@@ -142,7 +145,7 @@ sed '/# >>> shelf-tv (managed/,/# <<< shelf-tv/d' "$CF" > "$WORK"
   printf '\t@shelftv path /tv /tv/*\n'
   printf '\thandle @shelftv {\n'
   printf '\t\theader Cache-Control "no-store"\n'
-  printf '\t\tbasic_auth {\n\t\t\t%s %s\n\t\t}\n' "$U" "$H"
+  if [ -n "$U" ]; then printf '\t\tbasic_auth {\n\t\t\t%s %s\n\t\t}\n' "$U" "$H"; fi
   printf '\t\treverse_proxy shelf-web:8080\n'
   printf '\t}\n'
   printf '\t# <<< shelf-tv\n'
@@ -170,7 +173,7 @@ sleep 2
 AFTER="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$DOMAIN/" || echo ERR)"
 NOAUTH="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$DOMAIN/tv/" || echo ERR)"
 echo "  https://$DOMAIN/    → $AFTER (до правки: $BEFORE)"
-echo "  https://$DOMAIN/tv/ без пароля → $NOAUTH (ожидается 401)"
+if [ "${NO_AUTH:-0}" = 1 ]; then echo "  https://$DOMAIN/tv/ без пароля → $NOAUTH (ожидается 200)"; else echo "  https://$DOMAIN/tv/ без пароля → $NOAUTH (ожидается 401)"; fi
 if [ -n "$PW" ]; then
   RES="$(printf 'user = "%s:%s"\n' "$USER_" "$PW" |
     curl -s -K - -o /dev/null -w '%{http_code} %{size_download}' --max-time 90 "https://$DOMAIN/tv/shelf-latest.apk" || echo ERR)"
