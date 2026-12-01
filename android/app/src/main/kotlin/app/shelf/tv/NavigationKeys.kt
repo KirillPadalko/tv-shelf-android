@@ -15,3 +15,6 @@ import kotlinx.serialization.Serializable
 @Serializable data class CollectionGrid(val collectionId: String) : NavKey
 
 @Serializable data class Detail(val collectionId: String, val itemId: String) : NavKey
+
+/** Настройки: адрес домашнего сервера. */
+@Serializable data object Settings : NavKey

@@ -27,6 +27,9 @@ import app.shelf.tv.ui.detail.DetailScreen
 import app.shelf.tv.ui.detail.DetailViewModel
 import app.shelf.tv.ui.home.HomeScreen
 import app.shelf.tv.ui.home.HomeViewModel
+import app.shelf.tv.ui.library.LibraryViewModel
+import app.shelf.tv.ui.settings.SettingsScreen
+import app.shelf.tv.ui.settings.SettingsViewModel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -34,6 +37,8 @@ import kotlinx.coroutines.flow.map
 fun MainNavigation(container: AppContainer = rememberContainer()) {
   val backStack = rememberNavBackStack(Home)
   val repository = container.repository
+  val homeServer = container.homeServer
+  val playback = container.playback
   val appName = stringResource(R.string.app_name)
 
   NavDisplay(
@@ -51,11 +56,14 @@ fun MainNavigation(container: AppContainer = rememberContainer()) {
       entryProvider {
         entry<Home> {
           val vm = viewModel { HomeViewModel(repository) }
+          val libraryVm = viewModel { LibraryViewModel(homeServer, playback) }
           HomeScreen(
             viewModel = vm,
+            libraryViewModel = libraryVm,
             appName = appName,
             onOpenCollection = { backStack.add(CollectionKey(it)) },
             onCreate = { backStack.add(Create()) },
+            onOpenSettings = { backStack.add(Settings) },
           )
         }
         entry<Create> { key ->
@@ -73,7 +81,7 @@ fun MainNavigation(container: AppContainer = rememberContainer()) {
           )
         }
         entry<CollectionKey> { key ->
-          val vm = viewModel(key = "collection-${key.collectionId}") { CollectionViewModel(repository, key.collectionId) }
+          val vm = viewModel(key = "collection-${key.collectionId}") { CollectionViewModel(repository, key.collectionId, homeServer, playback) }
           CollectionShowcaseScreen(
             viewModel = vm,
             onOpenItem = { item -> backStack.add(Detail(key.collectionId, item.id)) },
@@ -83,15 +91,19 @@ fun MainNavigation(container: AppContainer = rememberContainer()) {
           )
         }
         entry<CollectionGrid> { key ->
-          val vm = viewModel(key = "grid-${key.collectionId}") { CollectionViewModel(repository, key.collectionId) }
+          val vm = viewModel(key = "grid-${key.collectionId}") { CollectionViewModel(repository, key.collectionId, homeServer, playback) }
           CollectionScreen(
             viewModel = vm,
             onOpenItem = { item -> backStack.add(Detail(key.collectionId, item.id)) },
             onBack = { backStack.removeLastOrNull() },
           )
         }
+        entry<Settings> {
+          val vm = viewModel { SettingsViewModel(homeServer) }
+          SettingsScreen(viewModel = vm, onBack = { backStack.removeLastOrNull() })
+        }
         entry<Detail> { key ->
-          val vm = viewModel(key = "detail-${key.itemId}") { DetailViewModel(repository, key.collectionId, key.itemId) }
+          val vm = viewModel(key = "detail-${key.itemId}") { DetailViewModel(repository, key.collectionId, key.itemId, homeServer, playback) }
           DetailScreen(viewModel = vm, onBack = { backStack.removeLastOrNull() })
         }
       },

@@ -49,9 +49,24 @@ class LlmRequest:
     extras: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class SuggestRequest:
+    """Запрос подсказок: как дополнить или уточнить то, что пользователь уже ввёл."""
+
+    operation: Operation
+    query: str  # что введено сейчас (может быть пустым)
+    count: int
+    collection_title: str | None = None
+    existing: tuple[KnownTitle, ...] = ()  # несколько произведений из коллекции — для контекста
+    language: str = "ru"
+
+
 class LlmProvider(Protocol):
     name: str
     is_demo: bool
 
     def generate(self, request: LlmRequest) -> str:
         """Возвращает сырой текст ответа модели (ожидается JSON по контракту LlmResult)."""
+
+    def suggest(self, request: SuggestRequest) -> str:
+        """Короткий вызов: сырой текст ответа с JSON {"suggestions": [...]}."""

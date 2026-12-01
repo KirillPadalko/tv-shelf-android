@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,7 +40,12 @@ import app.shelf.tv.ui.designsystem.EmptyState
 import app.shelf.tv.ui.designsystem.ErrorBanner
 import app.shelf.tv.ui.designsystem.LoadingState
 import app.shelf.tv.ui.designsystem.MenuAction
+import app.shelf.tv.ui.designsystem.MoreIcon
+import app.shelf.tv.ui.designsystem.ShelfChip
+import app.shelf.tv.ui.designsystem.ShelfIconButton
 import app.shelf.tv.ui.designsystem.ShelfLogo
+import app.shelf.tv.ui.library.LibraryTab
+import app.shelf.tv.ui.library.LibraryViewModel
 import app.shelf.tv.ui.designsystem.ShelfColors
 import app.shelf.tv.ui.designsystem.ShelfSpacing
 import app.shelf.tv.ui.requestFocusWhenReady
@@ -46,12 +53,19 @@ import app.shelf.tv.ui.requestFocusWhenReady
 @Composable
 fun HomeScreen(
   viewModel: HomeViewModel,
+  libraryViewModel: LibraryViewModel,
   appName: String,
   onOpenCollection: (String) -> Unit,
   onCreate: () -> Unit,
+  onOpenSettings: () -> Unit,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
-  LaunchedEffect(Unit) { viewModel.refresh() }
+  LaunchedEffect(Unit) {
+    viewModel.refresh()
+    libraryViewModel.refresh() // библиотека нужна и экранам фильмов: «Смотреть» ищет там
+  }
+  var tab by rememberSaveable { mutableStateOf(HomeTab.Collections) }
+  var showMenu by remember { mutableStateOf(false) }
 
   var menuFor by remember { mutableStateOf<CollectionSummary?>(null) }
   var deleteFor by remember { mutableStateOf<CollectionSummary?>(null) }
@@ -84,14 +98,34 @@ fun HomeScreen(
   ) {
     // Одна точка входа в создание — карточка «＋ Создать» в ленте: поиска по коллекциям пока нет,
     // поэтому отдельной лупы в шапке нет (она вела бы туда же).
-    ShelfLogo(appName, Modifier.padding(start = FocusOverflow))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      ShelfLogo(appName, Modifier.padding(start = FocusOverflow))
+      Spacer(Modifier.width(ShelfSpacing.Xl))
+      // Вкладка переключается и по фокусу: стрелками вправо-влево видно оба раздела без нажатий.
+      ShelfChip(
+        "Коллекции",
+        selected = tab == HomeTab.Collections,
+        onClick = { tab = HomeTab.Collections },
+        modifier = Modifier.onFocusChanged { if (it.isFocused) tab = HomeTab.Collections }.testTag("tab-collections"),
+      )
+      Spacer(Modifier.width(ShelfSpacing.S))
+      ShelfChip(
+        "Библиотека",
+        selected = tab == HomeTab.Library,
+        onClick = { tab = HomeTab.Library },
+        modifier = Modifier.onFocusChanged { if (it.isFocused) tab = HomeTab.Library }.testTag("tab-library"),
+      )
+      Spacer(Modifier.weight(1f))
+      ShelfIconButton(onClick = { showMenu = true }, description = "Меню", modifier = Modifier.testTag("home-menu")) { MoreIcon() }
+    }
     Spacer(Modifier.height(ShelfSpacing.L))
-    state.error?.let {
+    state.error?.takeIf { tab == HomeTab.Collections }?.let {
       ErrorBanner(it, onRetry = viewModel::refresh)
       Spacer(Modifier.height(ShelfSpacing.M))
     }
 
     when {
+      tab == HomeTab.Library -> LibraryTab(libraryViewModel, onOpenSettings)
       state.isInitialLoading -> LoadingState("Загружаем ваши коллекции…")
       !hasCollections ->
         EmptyState(
@@ -131,6 +165,17 @@ fun HomeScreen(
     }
   }
 
+  if (showMenu) {
+    ActionMenuDialog(
+      title = appName,
+      actions =
+        buildList {
+          if (tab == HomeTab.Library) add(MenuAction("Обновить библиотеку") { libraryViewModel.refresh() })
+          add(MenuAction("Настройки сервера") { onOpenSettings() })
+        },
+      onDismiss = { showMenu = false },
+    )
+  }
   menuFor?.let { c ->
     val group = if (c.isPinned) state.pinned else state.others
     val index = group.indexOfFirst { it.id == c.id }
@@ -161,6 +206,8 @@ fun HomeScreen(
     )
   }
 }
+
+private enum class HomeTab { Collections, Library }
 
 /** Запас по бокам ряда под увеличение карточки при фокусе, иначе рамка обрезается. */
 private val FocusOverflow = 16.dp

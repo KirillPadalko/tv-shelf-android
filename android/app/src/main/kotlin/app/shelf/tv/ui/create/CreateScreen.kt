@@ -64,7 +64,10 @@ import app.shelf.tv.ui.designsystem.ShelfChip
 import app.shelf.tv.ui.designsystem.ShelfColors
 import app.shelf.tv.ui.designsystem.ShelfSizes
 import app.shelf.tv.ui.designsystem.ShelfSpacing
+import app.shelf.tv.ui.designsystem.MicIcon
 import app.shelf.tv.ui.designsystem.SearchIcon
+import app.shelf.tv.ui.designsystem.ShelfIconButton
+import app.shelf.tv.ui.designsystem.SparkIcon
 import app.shelf.tv.ui.designsystem.FocusableCard
 import app.shelf.tv.ui.designsystem.ShelfTextField
 import app.shelf.tv.ui.requestFocusWhenReady
@@ -117,7 +120,19 @@ private fun FormStage(
   val inputFocus = remember { FocusRequester() }
   val submitFocus = remember { FocusRequester() }
   val firstTagFocus = remember { FocusRequester() }
+  val firstSuggestionFocus = remember { FocusRequester() }
+  val speech = currentSpeechToText()
   LaunchedEffect(Unit) { inputFocus.requestFocusWhenReady() }
+  // Появились варианты — фокус сразу на первый, чтобы выбрать пультом без лишних шагов.
+  LaunchedEffect(state.suggestions) { if (state.suggestions.isNotEmpty()) firstSuggestionFocus.requestFocusWhenReady() }
+  BackHandler(enabled = speech.listening) { speech.cancel() }
+  // «Вниз» из поля и микрофона ведёт на первый вариант или тег, а не на ближайший к центру.
+  val belowField =
+    when {
+      state.suggestions.isNotEmpty() -> firstSuggestionFocus
+      state.operation == Operation.CREATE -> firstTagFocus
+      else -> FocusRequester.Default
+    }
 
   Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = ShelfSpacing.L, bottom = ShelfSpacing.L),
@@ -148,24 +163,79 @@ private fun FormStage(
     }
 
     if (state.operation != Operation.REBUILD) {
-      ShelfTextField(
-        value = state.query,
-        onValueChange = vm::setQuery,
-        placeholder =
-          when (state.operation) {
-            Operation.CREATE -> "Например: что-то доброе из 80-х"
-            Operation.REFINE -> "Что уточнить? Например: «только до 2000 года»"
-            else -> "Что именно добавить? (необязательно)"
-          },
-        onDone = { focusManager.moveFocus(FocusDirection.Down) },
-        leadingIcon = { SearchIcon(tint = ShelfColors.OnSurfaceMuted) },
-        // «Вниз» из поля всегда ведёт на первый тег, а не на ближайший к центру.
-        modifier =
-          Modifier.fillMaxWidth()
-            .focusRequester(inputFocus)
-            .focusProperties { down = if (state.operation == Operation.CREATE) firstTagFocus else FocusRequester.Default }
-            .testTag("query-input"),
-      )
+      Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S), verticalAlignment = Alignment.CenterVertically) {
+        ShelfTextField(
+          value = state.query,
+          onValueChange = vm::setQuery,
+          placeholder =
+            when {
+              speech.listening -> "Слушаю… говорите"
+              state.operation == Operation.CREATE -> "Например: что-то доброе из 80-х"
+              state.operation == Operation.REFINE -> "Что уточнить? Например: «только до 2000 года»"
+              else -> "Что именно добавить? (необязательно)"
+            },
+          onDone = { focusManager.moveFocus(FocusDirection.Down) },
+          leadingIcon = { SearchIcon(tint = ShelfColors.OnSurfaceMuted) },
+          modifier =
+            Modifier.weight(1f)
+              .focusRequester(inputFocus)
+              .focusProperties { down = belowField }
+              .testTag("query-input"),
+        )
+        // Кнопка есть, только если на устройстве есть служба распознавания речи.
+        if (speech.available) {
+          ShelfIconButton(
+            onClick = {
+              val base = state.query
+              speech.toggle { text, _ -> vm.setQuery(joinSpoken(base, text)) }
+            },
+            description = if (speech.listening) "Закончить запись" else "Голосовой ввод",
+            size = 64.dp,
+            active = speech.listening,
+            modifier = Modifier.focusProperties { down = belowField }.testTag("mic-button"),
+          ) {
+            MicIcon(size = 28.dp, tint = if (speech.listening) ShelfColors.Accent else ShelfColors.OnSurface)
+          }
+        }
+      }
+      when {
+        speech.listening ->
+          Text(
+            "Говорите. Нажмите на микрофон ещё раз, чтобы закончить, или Назад, чтобы отменить.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = ShelfColors.Accent,
+            modifier = Modifier.testTag("speech-listening"),
+          )
+        speech.error != null ->
+          Text(
+            speech.error.orEmpty(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = ShelfColors.Danger,
+            modifier = Modifier.testTag("speech-error"),
+          )
+      }
+    }
+
+    if (state.suggestions.isNotEmpty()) {
+      Text("Варианты — выберите, чтобы подставить в запрос", style = MaterialTheme.typography.titleMedium, color = ShelfColors.OnSurfaceMuted)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
+        verticalArrangement = Arrangement.spacedBy(ShelfSpacing.S),
+        modifier = Modifier.testTag("suggestions"),
+      ) {
+        state.suggestions.forEachIndexed { index, text ->
+          ShelfChip(
+            text,
+            selected = false,
+            modifier = if (index == 0) Modifier.focusRequester(firstSuggestionFocus) else Modifier,
+            onClick = {
+              vm.applySuggestion(text)
+              focusManager.clearFocus()
+              submitFocus.requestFocus()
+            },
+          )
+        }
+      }
     }
 
     if (state.operation == Operation.CREATE) {
@@ -191,6 +261,7 @@ private fun FormStage(
     }
 
     state.error?.let { ErrorBanner(it, onRetry = null) }
+    state.suggestError?.let { ErrorBanner(it, onRetry = vm::suggest) }
 
     Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.M), verticalAlignment = Alignment.CenterVertically) {
       ShelfButton(
@@ -205,16 +276,28 @@ private fun FormStage(
         primary = state.canSubmit,
         modifier = Modifier.focusRequester(submitFocus).testTag("submit-button"),
       )
-      if (!state.canSubmit) {
-        Text(
-          "Введите хотя бы ${state.minLength} символа или выберите запрос выше",
-          style = MaterialTheme.typography.labelMedium,
-          color = ShelfColors.OnSurfaceMuted,
+      if (state.operation != Operation.REBUILD) {
+        ShelfButton(
+          text = if (state.suggesting) "Подбираем варианты…" else "Подсказать уточнения",
+          onClick = vm::suggest,
+          leading = { SparkIcon(tint = ShelfColors.Accent) },
+          modifier = Modifier.testTag("suggest-button"),
         )
       }
     }
+    if (!state.canSubmit) {
+      Text(
+        "Введите хотя бы ${state.minLength} символа или выберите запрос выше",
+        style = MaterialTheme.typography.labelMedium,
+        color = ShelfColors.OnSurfaceMuted,
+      )
+    }
   }
 }
+
+/** Склеивает уже набранный текст с продиктованным; набранное не теряется. */
+internal fun joinSpoken(base: String, spoken: String): String =
+  if (base.isBlank()) spoken else base.trimEnd() + " " + spoken
 
 @Composable
 private fun OperationChip(label: String, op: Operation, state: CreateUiState, vm: CreateViewModel) {

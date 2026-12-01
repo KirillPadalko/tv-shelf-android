@@ -4,6 +4,7 @@ import app.shelf.tv.data.api.ApplyDto
 import app.shelf.tv.data.api.CollectionPatchDto
 import app.shelf.tv.data.api.ErrorEnvelope
 import app.shelf.tv.data.api.GenerationRequestDto
+import app.shelf.tv.data.api.SuggestionRequestDto
 import app.shelf.tv.data.api.ItemPatchDto
 import app.shelf.tv.data.api.ReorderDto
 import app.shelf.tv.data.api.ShelfApi
@@ -13,6 +14,7 @@ import app.shelf.tv.domain.CollectionDetail
 import app.shelf.tv.domain.CollectionSummary
 import app.shelf.tv.domain.GenerationJob
 import app.shelf.tv.domain.GenerationRequest
+import app.shelf.tv.domain.Operation
 import app.shelf.tv.domain.ShelfError
 import app.shelf.tv.domain.WatchStatus
 import kotlinx.coroutines.CancellationException
@@ -136,6 +138,14 @@ class DefaultShelfRepository(
         idempotencyKey,
       )
       .toDomain()
+  }
+
+  override suspend fun suggestRefinements(
+    query: String,
+    operation: Operation,
+    collectionId: String?,
+  ): Result<List<String>> = call {
+    api.suggestions(SuggestionRequestDto(operation.apiValue, collectionId, query.trim(), count = 5)).suggestions
   }
 
   override suspend fun generation(id: String): Result<GenerationJob> = call { api.generation(id).toDomain() }

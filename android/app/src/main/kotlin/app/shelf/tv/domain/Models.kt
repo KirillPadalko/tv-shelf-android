@@ -128,4 +128,7 @@ sealed class ShelfError(message: String) : Exception(message) {
   class Network(message: String = "Нет связи с сервером") : ShelfError(message)
   class Server(val code: String, message: String, val status: Int) : ShelfError(message)
   class Unexpected(message: String = "Что-то пошло не так") : ShelfError(message)
+
+  /** Адрес домашнего сервера (с библиотекой фильмов) не задан в настройках. */
+  class HomeServerNotConfigured : ShelfError("Укажите адрес домашнего сервера в настройках")
 }

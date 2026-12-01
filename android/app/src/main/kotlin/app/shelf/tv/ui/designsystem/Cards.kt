@@ -30,6 +30,8 @@ import app.shelf.tv.domain.CollectionItem
 import app.shelf.tv.domain.CollectionSummary
 import app.shelf.tv.domain.WatchStatus
 import app.shelf.tv.ui.filmsCount
+import app.shelf.tv.ui.formatDuration
+import app.shelf.tv.ui.formatSize
 import app.shelf.tv.ui.percent
 
 /** «TMDB 8.2» — рейтинг с указанием источника; null, если подтверждённого рейтинга нет. */
@@ -185,5 +187,40 @@ fun CreateCollectionCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
         Text("Создать", style = MaterialTheme.typography.titleMedium, color = ShelfColors.OnSurface)
       }
     }
+  }
+}
+
+
+/** Фильм из библиотеки домашнего сервера: постер-заглушка, название и «1080p · 2,7 ГБ · 2 ч 49 мин». */
+@Composable
+fun LibraryCard(item: app.shelf.tv.domain.LibraryItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+  val meta =
+    listOfNotNull(
+        item.height?.let { "${it}p" } ?: item.quality,
+        item.sizeBytes.takeIf { it > 0 }?.let { formatSize(it) },
+        item.durationSeconds?.let { formatDuration(it) },
+      )
+      .joinToString(" · ")
+  Column(Modifier.width(ShelfSizes.PosterWidth)) {
+    FocusableCard(
+      onClick = onClick,
+      modifier =
+        modifier
+          .fillMaxWidth()
+          .aspectRatio(2f / 3f)
+          .semantics { contentDescription = "${item.displayTitle}, $meta" }
+          .testTag("library-${item.id}"),
+    ) {
+      PosterImage(null, item.displayTitle, Modifier.fillMaxSize())
+    }
+    Text(
+      item.displayTitle,
+      style = MaterialTheme.typography.labelLarge,
+      color = ShelfColors.OnSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.padding(top = ShelfSpacing.S),
+    )
+    Text(meta, style = MaterialTheme.typography.labelMedium, color = ShelfColors.OnSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
   }
 }

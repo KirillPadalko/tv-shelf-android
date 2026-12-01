@@ -12,6 +12,11 @@ import app.shelf.tv.job
 import app.shelf.tv.ui.create.CreateStage
 import app.shelf.tv.ui.create.CreateViewModel
 import app.shelf.tv.ui.create.TypeChoice
+import app.shelf.tv.ui.create.joinSpoken
+import app.shelf.tv.ui.create.speechErrorMessage
+import android.speech.SpeechRecognizer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -202,5 +207,135 @@ class CreateViewModelTest {
     advanceUntilIdle()
     assertEquals(emptyList<String>(), repo.lastAccepted)
     assertNull(vm.state.value.error)
+  }
+
+  // ---------------------------------------------------------------- подсказки «Подсказать уточнения»
+  @Test
+  fun suggest_loads_variants_for_the_trimmed_query_and_operation() = runTest {
+    repo.suggestionsResult = Result.success(listOf("только до 2000 года", "из Европы"))
+    val vm = vm("c1")
+    vm.setOperation(Operation.REFINE)
+    vm.setQuery("  доброе кино ")
+    vm.suggest()
+    advanceUntilIdle()
+
+    assertEquals(listOf("только до 2000 года", "из Европы"), vm.state.value.suggestions)
+    assertFalse(vm.state.value.suggesting)
+    assertEquals(listOf(Triple("доброе кино", Operation.REFINE, "c1" as String?)), repo.suggestCalls)
+  }
+
+  @Test
+  fun suggest_works_with_an_empty_query_to_offer_ideas() = runTest {
+    val vm = vm()
+    vm.suggest()
+    advanceUntilIdle()
+    assertEquals("", repo.suggestCalls.single().first)
+    assertTrue(vm.state.value.suggestions.isNotEmpty())
+  }
+
+  @Test
+  fun only_one_suggestion_request_runs_at_a_time() = runTest {
+    repo.suggestGate = CompletableDeferred()
+    val vm = vm()
+    vm.setQuery("космос")
+    vm.suggest()
+    runCurrent()
+    assertTrue(vm.state.value.suggesting)
+    assertFalse(vm.state.value.canSuggest)
+    vm.suggest()
+    vm.suggest()
+    runCurrent()
+    assertEquals("повторные нажатия не создают запросов", 1, repo.suggestCalls.size)
+
+    repo.suggestGate!!.complete(Unit)
+    advanceUntilIdle()
+    assertFalse(vm.state.value.suggesting)
+    assertTrue(vm.state.value.canSuggest)
+  }
+
+  @Test
+  fun typing_does_not_request_suggestions_by_itself() = runTest {
+    val vm = vm()
+    "доброе кино из 80-х".forEachIndexed { i, _ -> vm.setQuery("доброе кино из 80-х".take(i + 1)) }
+    advanceUntilIdle()
+    assertTrue("на каждый символ подсказки не запрашиваются", repo.suggestCalls.isEmpty())
+  }
+
+  @Test
+  fun suggest_failure_keeps_the_query_and_reports_the_error() = runTest {
+    repo.suggestionsResult = Result.failure(ShelfError.Network())
+    val vm = vm()
+    vm.setQuery("космос")
+    vm.suggest()
+    advanceUntilIdle()
+    val s = vm.state.value
+    assertEquals("космос", s.query)
+    assertTrue(s.suggestions.isEmpty())
+    assertNotNull(s.suggestError)
+    assertFalse(s.suggesting)
+
+    // Повтор после ошибки: прежняя ошибка сбрасывается.
+    repo.suggestionsResult = Result.success(listOf("A"))
+    vm.suggest()
+    advanceUntilIdle()
+    assertNull(vm.state.value.suggestError)
+    assertEquals(listOf("A"), vm.state.value.suggestions)
+  }
+
+  @Test
+  fun choosing_a_suggestion_replaces_the_query_and_hides_the_list() = runTest {
+    val vm = vm()
+    vm.setQuery("космос")
+    vm.suggest()
+    advanceUntilIdle()
+    vm.applySuggestion("Космос, только до 2000 года")
+    val s = vm.state.value
+    assertEquals("Космос, только до 2000 года", s.query)
+    assertTrue(s.suggestions.isEmpty())
+    assertTrue(s.canSubmit)
+  }
+
+  @Test
+  fun at_most_six_suggestions_are_kept() = runTest {
+    repo.suggestionsResult = Result.success((1..9).map { "вариант $it" })
+    val vm = vm()
+    vm.suggest()
+    advanceUntilIdle()
+    assertEquals(6, vm.state.value.suggestions.size)
+  }
+
+  @Test
+  fun switching_operation_clears_suggestions_and_rebuild_has_none() = runTest {
+    val vm = vm("c1")
+    vm.suggest()
+    advanceUntilIdle()
+    assertTrue(vm.state.value.suggestions.isNotEmpty())
+    vm.setOperation(Operation.REFINE)
+    assertTrue(vm.state.value.suggestions.isEmpty())
+
+    vm.setOperation(Operation.REBUILD)
+    assertFalse(vm.state.value.canSuggest)
+    val before = repo.suggestCalls.size
+    vm.suggest()
+    advanceUntilIdle()
+    assertEquals(before, repo.suggestCalls.size)
+  }
+
+  // ---------------------------------------------------------------------------- голосовой ввод
+  @Test
+  fun spoken_text_is_appended_to_what_was_typed() {
+    assertEquals("доброе кино", joinSpoken("", "доброе кино"))
+    assertEquals("доброе кино", joinSpoken("   ", "доброе кино"))
+    assertEquals("космос из 80-х", joinSpoken("космос ", "из 80-х"))
+  }
+
+  @Test
+  fun speech_errors_have_human_messages() {
+    assertTrue(speechErrorMessage(SpeechRecognizer.ERROR_NO_MATCH)!!.contains("Не расслышали"))
+    assertTrue(speechErrorMessage(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)!!.contains("Не расслышали"))
+    assertTrue(speechErrorMessage(SpeechRecognizer.ERROR_NETWORK)!!.contains("интернет"))
+    assertTrue(speechErrorMessage(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)!!.contains("микрофон"))
+    assertNull("свою же остановку ошибкой не показываем", speechErrorMessage(SpeechRecognizer.ERROR_CLIENT))
+    assertNotNull(speechErrorMessage(12345))
   }
 }

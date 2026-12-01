@@ -4,6 +4,7 @@ import app.shelf.tv.domain.CollectionDetail
 import app.shelf.tv.domain.CollectionSummary
 import app.shelf.tv.domain.GenerationJob
 import app.shelf.tv.domain.GenerationRequest
+import app.shelf.tv.domain.Operation
 import app.shelf.tv.domain.WatchStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -39,6 +40,16 @@ interface ShelfRepository {
   suspend fun deleteCollection(id: String): Result<Unit>
 
   suspend fun startGeneration(request: GenerationRequest, idempotencyKey: String): Result<GenerationJob>
+
+  /**
+   * Варианты, как дополнить или уточнить введённый запрос (один короткий вызов LLM на сервере).
+   * Вызывается только по кнопке пользователя, не на каждый символ.
+   */
+  suspend fun suggestRefinements(
+    query: String,
+    operation: Operation,
+    collectionId: String?,
+  ): Result<List<String>>
 
   suspend fun generation(id: String): Result<GenerationJob>
 

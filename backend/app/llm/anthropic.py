@@ -1,10 +1,22 @@
 import httpx
 
-from app.llm.base import LlmRateLimited, LlmRequest, LlmTimeout, LlmUnavailable
-from app.llm.prompts import build_system_prompt, build_user_prompt
+from app.llm.base import (
+    LlmRateLimited,
+    LlmRequest,
+    LlmTimeout,
+    LlmUnavailable,
+    SuggestRequest,
+)
+from app.llm.prompts import (
+    SUGGEST_SYSTEM_PROMPT,
+    build_suggest_prompt,
+    build_system_prompt,
+    build_user_prompt,
+)
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
+SUGGEST_TIMEOUT = 20.0
 
 
 class AnthropicLlmProvider:
@@ -25,11 +37,23 @@ class AnthropicLlmProvider:
         self._client = client or httpx.Client(timeout=timeout)
 
     def generate(self, request: LlmRequest) -> str:
+        return self._message(
+            build_system_prompt(request.language), build_user_prompt(request), 8000
+        )
+
+    def suggest(self, request: SuggestRequest) -> str:
+        return self._message(
+            SUGGEST_SYSTEM_PROMPT, build_suggest_prompt(request), 600, timeout=SUGGEST_TIMEOUT
+        )
+
+    def _message(
+        self, system: str, user: str, max_tokens: int, timeout: float | None = None
+    ) -> str:
         body = {
             "model": self._model,
-            "max_tokens": 8000,
-            "system": build_system_prompt(request.language),
-            "messages": [{"role": "user", "content": build_user_prompt(request)}],
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
         }
         headers = {
             "x-api-key": self._api_key,
@@ -37,7 +61,8 @@ class AnthropicLlmProvider:
             "content-type": "application/json",
         }
         try:
-            resp = self._client.post(API_URL, json=body, headers=headers)
+            extra = {} if timeout is None else {"timeout": timeout}
+            resp = self._client.post(API_URL, json=body, headers=headers, **extra)
         except httpx.TimeoutException as exc:
             raise LlmTimeout("LLM request timed out") from exc
         except httpx.HTTPError as exc:

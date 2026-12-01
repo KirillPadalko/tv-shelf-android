@@ -2,8 +2,21 @@
 
 import httpx
 
-from app.llm.base import LlmRateLimited, LlmRequest, LlmTimeout, LlmUnavailable
-from app.llm.prompts import build_system_prompt, build_user_prompt
+from app.llm.base import (
+    LlmRateLimited,
+    LlmRequest,
+    LlmTimeout,
+    LlmUnavailable,
+    SuggestRequest,
+)
+from app.llm.prompts import (
+    SUGGEST_SYSTEM_PROMPT,
+    build_suggest_prompt,
+    build_system_prompt,
+    build_user_prompt,
+)
+
+SUGGEST_TIMEOUT = 20.0
 
 
 class OpenAiCompatibleLlmProvider:
@@ -29,20 +42,47 @@ class OpenAiCompatibleLlmProvider:
         self._client = client or httpx.Client(timeout=timeout)
 
     def generate(self, request: LlmRequest) -> str:
+        return self._chat(
+            build_system_prompt(request.language),
+            build_user_prompt(request),
+            temperature=0.7,
+            max_tokens=self._max_tokens,
+        )
+
+    def suggest(self, request: SuggestRequest) -> str:
+        # Короткий ответ и короткий тайм-аут: пользователь ждёт у экрана, а не в фоне.
+        return self._chat(
+            SUGGEST_SYSTEM_PROMPT,
+            build_suggest_prompt(request),
+            temperature=0.9,
+            max_tokens=600,
+            timeout=SUGGEST_TIMEOUT,
+        )
+
+    def _chat(
+        self,
+        system: str,
+        user: str,
+        *,
+        temperature: float,
+        max_tokens: int,
+        timeout: float | None = None,
+    ) -> str:
         body = {
             "model": self._model,
             "messages": [
-                {"role": "system", "content": build_system_prompt(request.language)},
-                {"role": "user", "content": build_user_prompt(request)},
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
             ],
             "response_format": {"type": "json_object"},  # режим JSON (в промпте есть слово JSON)
-            "temperature": 0.7,
-            "max_tokens": self._max_tokens,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
             "stream": False,
         }
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
+        extra = {} if timeout is None else {"timeout": timeout}
         try:
-            resp = self._client.post(self._url, json=body, headers=headers)
+            resp = self._client.post(self._url, json=body, headers=headers, **extra)
         except httpx.TimeoutException as exc:
             raise LlmTimeout("LLM request timed out") from exc
         except httpx.HTTPError as exc:

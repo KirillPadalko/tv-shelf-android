@@ -16,6 +16,7 @@ from app.models.entities import User
 from app.services import collections as collection_service
 from app.services.images import ImageProxy
 from app.services.jobs import JobService
+from app.services.suggestions import SuggestionService
 
 INSTALL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
@@ -28,6 +29,7 @@ class Container:
     llm: LlmProvider
     jobs: JobService
     images: ImageProxy
+    suggestions: SuggestionService
 
 
 def get_container(request: Request) -> Container:

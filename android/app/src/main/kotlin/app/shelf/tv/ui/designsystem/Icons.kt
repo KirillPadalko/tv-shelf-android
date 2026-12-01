@@ -64,19 +64,68 @@ fun ShelfIconButton(
   onClick: () -> Unit,
   description: String,
   modifier: Modifier = Modifier,
+  size: Dp = 44.dp,
+  /** Подсвечена акцентом (например, идёт запись голоса). */
+  active: Boolean = false,
   content: @Composable BoxScope.() -> Unit,
 ) {
   ShelfSurface(
     onClick = onClick,
-    modifier = modifier.size(44.dp).semantics { contentDescription = description },
+    modifier = modifier.size(size).semantics { contentDescription = description },
     shape = CircleShape,
-    container = ShelfColors.Glass,
-    focusedContainer = ShelfColors.GlassFocused,
+    container = if (active) ShelfColors.Accent.copy(alpha = 0.28f) else ShelfColors.Glass,
+    focusedContainer = if (active) ShelfColors.Accent.copy(alpha = 0.42f) else ShelfColors.GlassFocused,
     focusedScale = 1.08f,
     restBorder = ShelfColors.Hairline,
     glow = false,
   ) {
-    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center, content = content)
+    Box(Modifier.size(size), contentAlignment = Alignment.Center, content = content)
+  }
+}
+
+/** Микрофон: капсула, дуга под ней и ножка. */
+@Composable
+fun MicIcon(modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = ShelfColors.OnSurface) {
+  Canvas(modifier.size(size)) {
+    val w = this.size.width
+    val sw = w * 0.09f
+    drawRoundRect(
+      tint,
+      topLeft = Offset(w * 0.37f, w * 0.08f),
+      size = androidx.compose.ui.geometry.Size(w * 0.26f, w * 0.5f),
+      cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.13f),
+      style = Stroke(width = sw),
+    )
+    drawArc(
+      tint,
+      startAngle = 0f,
+      sweepAngle = 180f,
+      useCenter = false,
+      topLeft = Offset(w * 0.24f, w * 0.26f),
+      size = androidx.compose.ui.geometry.Size(w * 0.52f, w * 0.44f),
+      style = Stroke(width = sw, cap = StrokeCap.Round),
+    )
+    drawLine(tint, Offset(w * 0.5f, w * 0.7f), Offset(w * 0.5f, w * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+    drawLine(tint, Offset(w * 0.36f, w * 0.88f), Offset(w * 0.64f, w * 0.88f), strokeWidth = sw, cap = StrokeCap.Round)
+  }
+}
+
+/** Искра (четырёхконечная звезда) для «умных» подсказок. */
+@Composable
+fun SparkIcon(modifier: Modifier = Modifier, size: Dp = 20.dp, tint: Color = ShelfColors.OnSurface) {
+  Canvas(modifier.size(size)) {
+    val w = this.size.width
+    val c = w / 2f
+    val path =
+      Path().apply {
+        moveTo(c, 0f)
+        quadraticTo(c, c, w, c)
+        quadraticTo(c, c, c, w)
+        quadraticTo(c, c, 0f, c)
+        quadraticTo(c, c, c, 0f)
+        close()
+      }
+    drawPath(path, tint, style = Fill)
   }
 }
 

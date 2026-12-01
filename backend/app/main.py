@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.api import collections, generations, images
+from app.api import collections, generations, images, suggestions
 from app.api.deps import Container, ContainerDep, require_access_token
 from app.catalog.base import MovieCatalogProvider
 from app.catalog.demo import DemoCatalogProvider
@@ -20,6 +20,7 @@ from app.schemas.api import ConfigOut, HealthOut
 from app.services.generation import GenerationPipeline
 from app.services.images import ImageProxy
 from app.services.jobs import JobService
+from app.services.suggestions import SuggestionService
 
 log = logging.getLogger(__name__)
 
@@ -87,7 +88,12 @@ def build_container(
         run_inline=run_jobs_inline,
     )
     images = ImageProxy(settings.tmdb_image_base_url)
-    return Container(settings, session_factory, catalog, llm, jobs, images)
+    suggestions = SuggestionService(
+        llm,
+        settings.suggestion_rate_limit_per_minute,
+        language=settings.metadata_language.split("-")[0],
+    )
+    return Container(settings, session_factory, catalog, llm, jobs, images, suggestions)
 
 
 def create_app(container: Container | None = None) -> FastAPI:
@@ -140,6 +146,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     api.include_router(collections.router)
     api.include_router(generations.router)
+    api.include_router(suggestions.router)
     app.include_router(images.router)
     app.include_router(api)
     return app

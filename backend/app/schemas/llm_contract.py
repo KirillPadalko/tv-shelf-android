@@ -144,3 +144,24 @@ class LlmResult(BaseModel):
             LlmItem(r.title, r.original_title, r.release_year, r.media_type, r.reason, pos + 1)
             for pos, (_, r) in enumerate(indexed)
         ]
+
+
+class SuggestionsResult(BaseModel):
+    """Ответ модели на запрос подсказок. Лишние поля игнорируются."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    suggestions: list[str]
+
+    @model_validator(mode="after")
+    def _clean(self) -> Self:
+        seen: set[str] = set()
+        cleaned: list[str] = []
+        for raw in self.suggestions:
+            text = " ".join(str(raw).split()).strip(' "«»')[:120]
+            key = text.lower()
+            if text and key not in seen:
+                seen.add(key)
+                cleaned.append(text)
+        self.suggestions = cleaned
+        return self

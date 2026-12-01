@@ -16,7 +16,7 @@ from app.catalog.base import CatalogEntry
 from app.config import Settings
 from app.db import make_session_factory
 from app.domain.types import MediaType
-from app.llm.base import LlmProvider, LlmRequest
+from app.llm.base import LlmProvider, LlmRequest, SuggestRequest
 from app.main import build_container, create_app
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -95,6 +95,17 @@ class ScriptedLlm:
     def __init__(self, responses: list[str | Exception] | None = None) -> None:
         self.responses = list(responses or [])
         self.requests: list[LlmRequest] = []
+        self.suggest_responses: list[str | Exception] = []
+        self.suggest_requests: list[SuggestRequest] = []
+
+    def suggest(self, request: SuggestRequest) -> str:
+        self.suggest_requests.append(request)
+        if not self.suggest_responses:
+            raise AssertionError("ScriptedLlm: нет подготовленного ответа для suggest")
+        nxt = self.suggest_responses.pop(0)
+        if isinstance(nxt, Exception):
+            raise nxt
+        return nxt
 
     def generate(self, request: LlmRequest) -> str:
         self.requests.append(request)

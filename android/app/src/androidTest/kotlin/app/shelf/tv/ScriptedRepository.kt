@@ -6,7 +6,13 @@ import app.shelf.tv.domain.GenerationJob
 import app.shelf.tv.domain.JobStatus
 import app.shelf.tv.domain.Operation
 
-class FakeContainer(override val repository: ShelfRepository) : AppContainer
+class FakeContainer(
+  override val repository: ShelfRepository,
+  override val homeServer: FakeHomeServer = FakeHomeServer(configured = false),
+  val player: FakePlayer = FakePlayer(),
+) : AppContainer {
+  override val playback: app.shelf.tv.ui.player.Playback = app.shelf.tv.ui.player.Playback(homeServer, player)
+}
 
 /**
  * Репозиторий для UI-тестов: поведение [FakeRepository] плюс «настоящее» применение

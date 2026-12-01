@@ -11,7 +11,7 @@ from datetime import date
 from app.catalog.demo_data import DEMO_TITLES, DemoTitle
 from app.domain.matching import normalize_title
 from app.domain.types import MediaType, Operation
-from app.llm.base import LlmRequest
+from app.llm.base import LlmRequest, SuggestRequest
 
 # (шаблон в запросе, метка, вес)
 _KEYWORDS: list[tuple[str, str, int]] = [
@@ -163,6 +163,42 @@ class DemoLlmProvider:
             "result_status": "success",
         }
         return json.dumps(result, ensure_ascii=False)
+
+    def suggest(self, request: SuggestRequest) -> str:
+        """Демо-подсказки: готовые направления уточнения, без обращения к модели."""
+        query = request.query.strip()
+        if request.operation == Operation.CREATE:
+            base = query or "Что-нибудь на вечер"
+            pool = [
+                f"{base}, только классика до 1990 года"
+                if query
+                else "Классика, которую стоит увидеть",
+                f"{base}, но без мрачных сюжетов" if query else "Тёплое кино для всей семьи",
+                f"{base}, авторское кино" if query else "Авторское кино с сильной атмосферой",
+                f"{base}, из европейского кино" if query else "Фантастика с идеями",
+                f"{base}, ограничиться фильмами" if query else "Детективы и нуар",
+                f"{base}, за последние 10 лет" if query else "Недооценённые фильмы",
+            ]
+        elif request.operation == Operation.REFINE:
+            pool = [
+                "только до 2000 года",
+                "без мрачных сюжетов",
+                "только фильмы, без сериалов",
+                "поменьше американского кино",
+                "что-нибудь покороче",
+                "поавторскее",
+            ]
+        else:
+            pool = [
+                "ещё классики",
+                "что-нибудь посвежее",
+                "из европейского кино",
+                "менее известное",
+                "тёплое и лёгкое",
+                "авторское кино",
+            ]
+        picked = [t for t in pool if t.strip().lower() != query.lower()][: request.count]
+        return json.dumps({"suggestions": picked}, ensure_ascii=False)
 
     def _removals(
         self,

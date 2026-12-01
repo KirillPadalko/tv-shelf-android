@@ -51,13 +51,20 @@ data class CreateUiState(
   val acceptedRemovals: Set<String> = emptySet(),
   val error: String? = null,
   val finishedCollectionId: String? = null,
+  /** Варианты, как дополнить запрос (по кнопке «Подсказать уточнения»). */
+  val suggestions: List<String> = emptyList(),
+  val suggesting: Boolean = false,
+  val suggestError: String? = null,
 ) {
+  /** Подсказки доступны, пока идёт ввод; при пересборке текста нет, подсказывать нечего. */
+  val canSuggest: Boolean get() = stage == CreateStage.Form && !suggesting && operation != Operation.REBUILD
   val needsText: Boolean get() = operation == Operation.CREATE || operation == Operation.REFINE
   val minLength: Int get() = if (operation == Operation.CREATE) 3 else 1
   val canSubmit: Boolean get() = !needsText || query.trim().length >= minLength
 }
 
 private const val MIN_REBUILD_COUNT = 6
+private const val MAX_SUGGESTIONS = 6
 
 private val detachedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -78,6 +85,7 @@ class CreateViewModel(
   val state: StateFlow<CreateUiState> = _state.asStateFlow()
 
   private var pollJob: Job? = null
+  private var suggestJob: Job? = null
   private var jobId: String? = null
   private var pendingKey: String? = null
 
@@ -87,7 +95,32 @@ class CreateViewModel(
 
   fun setCount(count: Int) = _state.update { it.copy(count = count) }
 
-  fun setOperation(op: Operation) = _state.update { it.copy(operation = op, error = null) }
+  fun setOperation(op: Operation) =
+    _state.update { it.copy(operation = op, error = null, suggestions = emptyList(), suggestError = null) }
+
+  /**
+   * Просит у сервера 4–6 вариантов уточнения. Один запрос за раз и только по нажатию кнопки: каждый
+   * вызов стоит денег и времени, поэтому на каждый символ подсказки не запрашиваем.
+   */
+  fun suggest() {
+    val s = _state.value
+    if (!s.canSuggest) return
+    _state.update { it.copy(suggesting = true, suggestError = null, suggestions = emptyList()) }
+    suggestJob =
+      viewModelScope.launch {
+        val result = repository.suggestRefinements(s.query.trim(), s.operation, s.collectionId)
+        _state.update {
+          result.fold(
+            onSuccess = { list -> it.copy(suggesting = false, suggestions = list.take(MAX_SUGGESTIONS)) },
+            onFailure = { e -> it.copy(suggesting = false, suggestError = e.message ?: "Не удалось получить подсказки") },
+          )
+        }
+      }
+  }
+
+  /** Выбранный вариант целиком заменяет текст запроса. */
+  fun applySuggestion(text: String) =
+    _state.update { it.copy(query = text, suggestions = emptyList(), suggestError = null, error = null) }
 
   fun submit() {
     val s = _state.value
@@ -201,5 +234,6 @@ class CreateViewModel(
 
   override fun onCleared() {
     pollJob?.cancel()
+    suggestJob?.cancel()
   }
 }

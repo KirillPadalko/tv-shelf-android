@@ -2,7 +2,11 @@ package app.shelf.tv.ui.collection
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.shelf.tv.data.home.HomeServerRepository
 import app.shelf.tv.data.repo.ShelfRepository
+import app.shelf.tv.domain.LibraryMatcher
+import app.shelf.tv.ui.player.Playback
+import app.shelf.tv.ui.player.PlaybackController
 import app.shelf.tv.domain.CollectionDetail
 import app.shelf.tv.domain.CollectionItem
 import app.shelf.tv.domain.WatchStatus
@@ -20,6 +24,8 @@ data class CollectionUiState(
   val error: String? = null,
   val lastFocusedItemId: String? = null,
   val deleted: Boolean = false,
+  val opening: Boolean = false,
+  val message: String? = null,
 ) {
   val visibleItems: List<CollectionItem> get() = detail?.items.orEmpty()
 }
@@ -27,7 +33,10 @@ data class CollectionUiState(
 class CollectionViewModel(
   private val repository: ShelfRepository,
   private val collectionId: String,
+  private val homeServer: HomeServerRepository,
+  playback: Playback,
 ) : ViewModel() {
+  private val controller = PlaybackController(viewModelScope, homeServer, playback)
   private val loading = MutableStateFlow(true)
   private val error = MutableStateFlow<String?>(null)
   private val lastFocused = MutableStateFlow<String?>(null)
@@ -38,6 +47,9 @@ class CollectionViewModel(
         CollectionUiState(detail, busy, err, focus, deleted.value)
       }
       .combine(deleted) { state, gone -> state.copy(deleted = gone) }
+      .combine(combine(controller.opening, controller.message) { o, m -> o to m }) { state, (opening, message) ->
+        state.copy(opening = opening, message = message)
+      }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CollectionUiState())
 
   fun refresh() {
@@ -48,6 +60,22 @@ class CollectionViewModel(
         .onSuccess { error.value = null }
         .onFailure { error.value = it.message }
       loading.value = false
+    }
+  }
+
+  /**
+   * «Смотреть» на витрине: первый непросмотренный фильм подборки, который есть в библиотеке
+   * домашнего сервера; если все просмотрены — первый из имеющихся.
+   */
+  fun watch() {
+    val items = uiState.value.detail?.items.orEmpty()
+    controller.playFirst("В вашей библиотеке пока нет фильмов из этой подборки") { library ->
+      val available =
+        items.mapNotNull { item ->
+          LibraryMatcher.find(library, listOfNotNull(item.media.title, item.media.originalTitle), item.media.year)
+            ?.let { item to it }
+        }
+      (available.firstOrNull { it.first.watchStatus != WatchStatus.WATCHED } ?: available.firstOrNull())?.second
     }
   }
 

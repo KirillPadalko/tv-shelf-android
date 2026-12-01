@@ -25,7 +25,11 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertCountEquals
 import app.shelf.tv.domain.ShelfError
 import app.shelf.tv.domain.WatchStatus
+import app.shelf.tv.ui.create.LocalSpeechToText
+import app.shelf.tv.ui.create.SpeechToText
 import app.shelf.tv.ui.designsystem.ShelfTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,8 +43,16 @@ import org.junit.Test
 class NavigationFlowTest {
   @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-  private fun launch(repo: ScriptedRepository) {
-    rule.setContent { ShelfTheme { MainNavigation(FakeContainer(repo)) } }
+  private var home = FakeHomeServer(configured = false)
+  private var player = FakePlayer()
+
+  private fun launch(repo: ScriptedRepository, speech: SpeechToText = FakeSpeech(available = false)) {
+    // Голосовой ввод подменён: настоящий распознаватель зависит от устройства и сети.
+    rule.setContent {
+      ShelfTheme {
+        CompositionLocalProvider(LocalSpeechToText provides { speech }) { MainNavigation(FakeContainer(repo, home, player)) }
+      }
+    }
     rule.waitForIdle()
   }
 
@@ -164,7 +176,8 @@ class NavigationFlowTest {
     rule.onNodeWithTag("progress-text").assertTextContains("3 фильма", substring = true)
     rule.onNodeWithTag("progress-text").assertTextContains("33% просмотрено", substring = true)
     rule.onNodeWithTag("watch-button").assertIsFocused() // главное действие в фокусе
-    key(Key.DirectionCenter) // «Смотреть» — заглушка: остаёмся на экране
+    key(Key.DirectionCenter) // сервер не настроен: подсказка, остаёмся на экране
+    waitForTag("watch-message")
     rule.onNodeWithTag("collection-showcase").assertIsDisplayed()
     key(Key.DirectionDown)
     rule.onNodeWithTag("item-i-Альфа").assertIsFocused() // вниз — на ленту постеров
@@ -324,8 +337,8 @@ class NavigationFlowTest {
     focusAndPressOk(rule.onNodeWithTag("item-i-Альфа")) // постер -> экран фильма
     waitForTag("detail-screen")
     rule.onNodeWithTag("detail-title").assertTextContains("Альфа")
-    rule.onNodeWithTag("action-watched").assertIsFocused()
-    key(Key.DirectionCenter)
+    rule.onNodeWithTag("watch-button").assertIsFocused() // главное действие — «Смотреть»
+    focusAndPressOk(rule.onNodeWithTag("action-watched"))
     rule.waitUntil(5_000) { rule.onAllNodesWithTag("action-unwatch").fetchSemanticsNodes().isNotEmpty() }
     assertTrue(repo.inner.calls.contains("watch:i-Альфа:WATCHED"))
     back()
@@ -342,7 +355,7 @@ class NavigationFlowTest {
     waitForTag("collection-showcase")
     focusAndPressOk(rule.onNodeWithTag("item-i-Альфа"))
     waitForTag("detail-screen")
-    key(Key.DirectionCenter) // «Отметить просмотренным» -> та же кнопка стала «Вернуть…»
+    focusAndPressOk(rule.onNodeWithTag("action-watched")) // -> та же кнопка стала «Вернуть…»
     rule.onNodeWithTag("action-unwatch").assertIsFocused()
   }
 
@@ -442,5 +455,241 @@ class NavigationFlowTest {
     repo.seed("a", "Демо", items)
     launch(repo)
     rule.onNodeWithText("НЕ ПРОВЕРЕНО").assertIsDisplayed()
+  }
+
+  // ----------------------------------------------------------------- подсказки и голосовой ввод
+  private fun openCreate() {
+    key(Key.DirectionCenter) // «Создать коллекцию»
+    waitForTag("create-screen")
+  }
+
+  @Test
+  fun suggestions_button_offers_variants_and_a_chosen_one_fills_the_query() {
+    val repo = ScriptedRepository()
+    repo.inner.suggestionsResult = Result.success(listOf("Классика, только до 1990 года", "Без мрачных сюжетов"))
+    launch(repo)
+    openCreate()
+    rule.onNodeWithTag("suggestions").assertDoesNotExist()
+    // Подсказки приходят только по кнопке: пока ничего не нажато, запросов нет.
+    assertTrue(repo.inner.suggestCalls.isEmpty())
+
+    focusAndPressOk(rule.onNodeWithTag("suggest-button"))
+    waitForTag("suggestions")
+    assertEquals(1, repo.inner.suggestCalls.size)
+    rule.onNodeWithText("Классика, только до 1990 года").assertIsFocused() // фокус на первом варианте
+
+    key(Key.DirectionCenter) // выбрать
+    rule.onNodeWithTag("suggestions").assertDoesNotExist()
+    rule.onNodeWithTag("query-input").assertTextContains("Классика, только до 1990 года", substring = true)
+    rule.onNodeWithTag("submit-button").assertIsFocused()
+
+    key(Key.DirectionCenter) // «Составить подборку» с выбранным вариантом
+    waitForTag("preview-stage")
+    assertEquals("Классика, только до 1990 года", repo.inner.lastRequest!!.prompt)
+  }
+
+  @Test
+  fun suggestions_show_progress_then_error_with_retry() {
+    val repo = ScriptedRepository()
+    repo.inner.suggestGate = CompletableDeferred()
+    repo.inner.suggestionsResult = Result.failure(ShelfError.Network())
+    launch(repo)
+    openCreate()
+
+    focusAndPressOk(rule.onNodeWithTag("suggest-button"))
+    rule.onNodeWithText("Подбираем варианты…").assertIsDisplayed()
+
+    repo.inner.suggestGate!!.complete(Unit)
+    waitForText("Нет связи с сервером")
+    rule.onNodeWithText("Подсказать уточнения").assertIsDisplayed()
+
+    repo.inner.suggestGate = null
+    repo.inner.suggestionsResult = Result.success(listOf("Из Европы"))
+    focusAndPressOk(rule.onNodeWithText("Повторить"))
+    waitForTag("suggestions")
+    rule.onNodeWithText("Из Европы").assertIsDisplayed()
+  }
+
+  @Test
+  fun mic_button_is_hidden_when_the_device_has_no_speech_recognizer() {
+    launch(ScriptedRepository(), FakeSpeech(available = false))
+    openCreate()
+    rule.onNodeWithTag("mic-button").assertDoesNotExist()
+    rule.onNodeWithTag("query-input").assertIsDisplayed()
+  }
+
+  @Test
+  fun voice_input_fills_the_query_and_keeps_text_that_was_already_typed() {
+    val speech = FakeSpeech(available = true)
+    val repo = ScriptedRepository()
+    launch(repo, speech)
+    openCreate()
+
+    focusAndPressOk(rule.onNodeWithTag("mic-button"))
+    rule.onNodeWithTag("speech-listening").assertIsDisplayed()
+    rule.onNodeWithText("Слушаю… говорите").assertIsDisplayed()
+
+    rule.runOnUiThread { speech.emit("доброе", false) }
+    rule.waitForIdle()
+    rule.onNodeWithTag("query-input").assertTextContains("доброе", substring = true)
+    rule.runOnUiThread { speech.emit("доброе кино из восьмидесятых", true) }
+    rule.waitForIdle()
+    rule.onNodeWithTag("speech-listening").assertDoesNotExist()
+    rule.onNodeWithTag("query-input").assertTextContains("доброе кино из восьмидесятых")
+
+    // Вторая фраза дописывается, а не затирает первую.
+    focusAndPressOk(rule.onNodeWithTag("mic-button"))
+    rule.runOnUiThread { speech.emit("только комедии", true) }
+    rule.waitForIdle()
+    rule.onNodeWithTag("query-input").assertTextContains("доброе кино из восьмидесятых только комедии")
+
+    focusAndPressOk(rule.onNodeWithTag("submit-button"))
+    waitForTag("preview-stage")
+    assertEquals("доброе кино из восьмидесятых только комедии", repo.inner.lastRequest!!.prompt)
+  }
+
+  @Test
+  fun back_cancels_listening_without_leaving_the_screen_and_errors_are_shown() {
+    val speech = FakeSpeech(available = true)
+    launch(ScriptedRepository(), speech)
+    openCreate()
+
+    focusAndPressOk(rule.onNodeWithTag("mic-button"))
+    rule.onNodeWithTag("speech-listening").assertIsDisplayed()
+    back()
+    rule.onNodeWithTag("speech-listening").assertDoesNotExist()
+    rule.onNodeWithTag("create-screen").assertIsDisplayed() // Back только остановил запись
+
+    focusAndPressOk(rule.onNodeWithTag("mic-button"))
+    rule.runOnUiThread { speech.fail("Не расслышали. Нажмите на микрофон и повторите.") }
+    rule.waitForIdle()
+    rule.onNodeWithTag("speech-error").assertIsDisplayed()
+  }
+
+  // ------------------------------------------------------------- библиотека домашнего сервера
+  private fun libraryHome(configured: Boolean = true, vararg films: String): ScriptedRepository {
+    home = FakeHomeServer(configured)
+    home.libraryResult = Result.success(films.mapIndexed { i, t -> libItem(i + 1, t) })
+    player = FakePlayer()
+    return ScriptedRepository().also { it.seed("a", "Первая", items) }
+  }
+
+  private fun openLibraryTab() {
+    rule.onNodeWithTag("tab-library").performSemanticsAction(SemanticsActions.RequestFocus)
+    rule.waitForIdle()
+    waitForTag("library-tab")
+  }
+
+  @Test
+  fun library_tab_without_a_server_leads_to_settings() {
+    launch(libraryHome(configured = false))
+    openLibraryTab()
+    waitForTag("library-unconfigured")
+    focusAndPressOk(rule.onNodeWithText("Открыть настройки"))
+    waitForTag("settings-screen")
+    back()
+    waitForTag("home-screen")
+  }
+
+  @Test
+  fun library_tab_lists_films_and_ok_starts_the_external_player() {
+    launch(libraryHome(true, "Интерстеллар (2014) [1080p]", "Брат (1997)"))
+    openLibraryTab()
+    waitForTag("library-row")
+    rule.onNodeWithText("Интерстеллар").assertIsDisplayed()
+    rule.onNodeWithText("Брат").assertIsDisplayed()
+    focusAndPressOk(rule.onNodeWithTag("library-2"))
+    rule.waitUntil(5_000) { player.played.isNotEmpty() }
+    assertEquals("http://192.168.1.50:8000/api/library/2/stream" to "Брат", player.played.single())
+  }
+
+  @Test
+  fun library_tab_tells_to_install_a_player_when_there_is_none() {
+    launch(libraryHome(true, "Брат (1997)"))
+    player.available = false
+    openLibraryTab()
+    waitForTag("library-row")
+    focusAndPressOk(rule.onNodeWithTag("library-1"))
+    waitForTag("library-message")
+    rule.onNodeWithTag("library-message").assertTextContains("VLC", substring = true)
+  }
+
+  @Test
+  fun library_tab_shows_a_server_error_with_the_retry_hint() {
+    val repo = libraryHome(true)
+    home.libraryResult = Result.failure(ShelfError.Network("Не удалось связаться с домашним сервером."))
+    launch(repo)
+    openLibraryTab()
+    waitForText("Не удалось связаться с домашним сервером.")
+  }
+
+  private fun openSettingsFromMenu() {
+    focusAndPressOk(rule.onNodeWithTag("home-menu"))
+    waitForText("Настройки сервера")
+    focusAndPressOk(rule.onNodeWithText("Настройки сервера"))
+    waitForTag("settings-screen")
+  }
+
+  @Test
+  fun settings_check_and_save_keep_the_address_and_return_home() {
+    // Адрес уже сохранён: ввод текста с экранной клавиатуры покрыт JVM-тестами SettingsViewModel.
+    launch(libraryHome(configured = true))
+    openSettingsFromMenu()
+    rule.onNodeWithTag("server-input").assertTextContains("http://192.168.1.50:8000", substring = true)
+    focusAndPressOk(rule.onNodeWithTag("check-button"))
+    waitForText("Сервер доступен")
+    assertTrue(home.calls.contains("check:http://192.168.1.50:8000"))
+    focusAndPressOk(rule.onNodeWithTag("save-button"))
+    waitForTag("home-screen")
+    assertTrue(home.calls.contains("save:http://192.168.1.50:8000"))
+  }
+
+  @Test
+  fun settings_reports_a_failed_check() {
+    launch(libraryHome(configured = true))
+    home.checkResult = Result.failure(ShelfError.Network("Не удалось связаться с домашним сервером."))
+    openSettingsFromMenu()
+    focusAndPressOk(rule.onNodeWithTag("check-button"))
+    waitForText("Не удалось связаться с домашним сервером.")
+  }
+
+  @Test
+  fun movie_screen_watch_plays_the_matching_library_film() {
+    val repo = libraryHome(true, "Альфа (2000) [1080p]")
+    launch(repo)
+    key(Key.DirectionCenter)
+    waitForTag("collection-showcase")
+    focusAndPressOk(rule.onNodeWithTag("item-i-Альфа"))
+    waitForTag("detail-screen")
+    key(Key.DirectionCenter) // «Смотреть» в фокусе
+    rule.waitUntil(5_000) { player.played.isNotEmpty() }
+    assertEquals("http://192.168.1.50:8000/api/library/1/stream" to "Альфа", player.played.single())
+  }
+
+  @Test
+  fun movie_screen_watch_says_when_the_film_is_not_in_the_library() {
+    val repo = libraryHome(true, "Чужой (1999)")
+    launch(repo)
+    key(Key.DirectionCenter)
+    waitForTag("collection-showcase")
+    focusAndPressOk(rule.onNodeWithTag("item-i-Альфа"))
+    waitForTag("detail-screen")
+    key(Key.DirectionCenter)
+    waitForTag("watch-message")
+    rule.onNodeWithTag("watch-message").assertTextContains("нет в вашей библиотеке", substring = true)
+    assertTrue(player.played.isEmpty())
+  }
+
+  @Test
+  fun showcase_watch_plays_the_first_collection_film_found_in_the_library() {
+    val repo = libraryHome(true, "Гамма (2000)", "Бета (2000)")
+    launch(repo)
+    key(Key.DirectionCenter)
+    waitForTag("collection-showcase")
+    rule.onNodeWithTag("watch-button").assertIsFocused()
+    key(Key.DirectionCenter)
+    rule.waitUntil(5_000) { player.played.isNotEmpty() }
+    // Порядок коллекции: Альфа, Бета, Гамма — первой подходит Бета (id 2).
+    assertEquals("http://192.168.1.50:8000/api/library/2/stream", player.played.single().first)
   }
 }

@@ -163,10 +163,10 @@ fun CollectionShowcaseScreen(
 
       Spacer(Modifier.height(ShelfSpacing.M))
       Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S), verticalAlignment = Alignment.CenterVertically) {
-        // «Смотреть» — заглушка: видеоплеера в MVP нет, действия пока не выполняет.
+        // Запускает первый непросмотренный фильм подборки из библиотеки домашнего сервера.
         ShelfButton(
-          text = "Смотреть",
-          onClick = {},
+          text = if (state.opening) "Открываем…" else "Смотреть",
+          onClick = viewModel::watch,
           primary = true,
           leading = { PlayIcon() },
           modifier = Modifier.focusRequester(watchFocus).testTag("watch-button"),
@@ -176,6 +176,10 @@ fun CollectionShowcaseScreen(
         }
       }
 
+      state.message?.let {
+        Spacer(Modifier.height(ShelfSpacing.S))
+        Text(it, style = MaterialTheme.typography.bodyLarge, color = ShelfColors.Danger, modifier = Modifier.testTag("watch-message"))
+      }
       state.error?.let {
         Spacer(Modifier.height(ShelfSpacing.S))
         ErrorBanner(it, onRetry = viewModel::refresh)

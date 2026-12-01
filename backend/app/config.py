@@ -31,6 +31,8 @@ class Settings(BaseSettings):
 
     max_items: int = Field(default=40, ge=1, le=100)
     generation_rate_limit_per_minute: int = Field(default=6, ge=1)
+    # Подсказки к запросу (кнопка «Подсказать уточнения»): отдельный лимит на пользователя.
+    suggestion_rate_limit_per_minute: int = Field(default=10, ge=1)
 
     log_level: str = "INFO"
     log_format: Literal["json", "text"] = "text"

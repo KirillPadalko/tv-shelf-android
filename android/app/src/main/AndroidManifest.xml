@@ -3,10 +3,21 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Голосовой ввод запроса; разрешение запрашивается только при нажатии на микрофон. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Приложение только для Android TV и не требует сенсорного экрана. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="true" />
+    <!-- Микрофон необязателен: без него (или без службы распознавания) кнопка голоса скрыта. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Android 11+: без этого SpeechRecognizer.isRecognitionAvailable не видит службу распознавания. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".ShelfApplication"

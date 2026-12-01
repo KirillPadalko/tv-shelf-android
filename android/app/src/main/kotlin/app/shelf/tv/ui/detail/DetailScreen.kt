@@ -43,6 +43,7 @@ import app.shelf.tv.ui.designsystem.BackdropImage
 import app.shelf.tv.ui.designsystem.ConfirmDialog
 import app.shelf.tv.ui.designsystem.MenuAction
 import app.shelf.tv.ui.designsystem.MoreIcon
+import app.shelf.tv.ui.designsystem.PlayIcon
 import app.shelf.tv.ui.designsystem.ShelfIconButton
 import app.shelf.tv.ui.designsystem.fadeEdges
 import app.shelf.tv.ui.designsystem.DemoBadge
@@ -146,7 +147,10 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
         }
         state.error?.let { ErrorBanner(it, onRetry = null) }
         Spacer(Modifier.height(ShelfSpacing.S))
-        Actions(item, viewModel, primaryFocus, onMore = { showMore = true })
+        Actions(item, state.opening, viewModel, primaryFocus, onMore = { showMore = true })
+        state.message?.let {
+          Text(it, style = MaterialTheme.typography.bodyLarge, color = ShelfColors.Danger, modifier = Modifier.testTag("watch-message"))
+        }
       }
     }
   }
@@ -181,18 +185,26 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit) {
 @Composable
 private fun Actions(
   item: CollectionItem,
+  opening: Boolean,
   vm: DetailViewModel,
   primaryFocus: FocusRequester,
   onMore: () -> Unit,
 ) {
   Row(horizontalArrangement = Arrangement.spacedBy(ShelfSpacing.S), verticalAlignment = Alignment.CenterVertically) {
+    // Главное действие — смотреть: запускает фильм из библиотеки домашнего сервера во внешнем плеере.
+    ShelfButton(
+      text = if (opening) "Открываем…" else "Смотреть",
+      onClick = vm::watch,
+      primary = true,
+      leading = { PlayIcon() },
+      modifier = Modifier.focusRequester(primaryFocus).testTag("watch-button"),
+    )
     // Одна и та же кнопка меняет текст: фокус остаётся на ней после нажатия.
     val watched = item.watchStatus == WatchStatus.WATCHED
     ShelfButton(
       text = if (watched) "Вернуть в непросмотренные" else "Отметить просмотренным",
       onClick = { vm.setStatus(if (watched) WatchStatus.UNWATCHED else WatchStatus.WATCHED) },
-      primary = !watched,
-      modifier = Modifier.focusRequester(primaryFocus).testTag(if (watched) "action-unwatch" else "action-watched"),
+      modifier = Modifier.testTag(if (watched) "action-unwatch" else "action-watched"),
     )
     ShelfIconButton(onClick = onMore, description = "Дополнительные действия", modifier = Modifier.testTag("more-button")) {
       MoreIcon()

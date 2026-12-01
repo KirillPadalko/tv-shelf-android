@@ -134,6 +134,20 @@ class GenerationRequest(BaseModel):
     )
 
 
+class SuggestionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Operation = Operation.CREATE
+    collection_id: UUID | None = None
+    query: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    count: Annotated[int, Field(ge=1, le=6)] = 5
+
+
+class SuggestionsOut(BaseModel):
+    suggestions: list[str]
+    is_demo: bool
+
+
 class GenerationOut(BaseModel):
     id: UUID
     status: JobStatus

@@ -103,6 +103,16 @@ data class GenerationRequestDto(
 )
 
 @Serializable
+data class SuggestionRequestDto(
+  val operation: String,
+  @SerialName("collection_id") val collectionId: String? = null,
+  val query: String = "",
+  val count: Int = 5,
+)
+
+@Serializable data class SuggestionsDto(val suggestions: List<String> = emptyList())
+
+@Serializable
 data class PreviewEntryDto(
   val title: String,
   @SerialName("release_year") val releaseYear: Int? = null,

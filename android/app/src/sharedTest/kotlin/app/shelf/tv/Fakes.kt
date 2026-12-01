@@ -69,6 +69,10 @@ class FakeRepository : ShelfRepository {
   var startResult: Result<GenerationJob> = Result.success(job(status = JobStatus.RUNNING))
   var applyResult: Result<String> = Result.success("new-collection")
   var lastRequest: GenerationRequest? = null
+  var suggestionsResult: Result<List<String>> = Result.success(listOf("Только до 2000 года", "Без мрачных сюжетов"))
+  val suggestCalls = mutableListOf<Triple<String, Operation, String?>>()
+  /** Если задан, ответ на подсказки приходит только после его завершения (для проверки «загрузки»). */
+  var suggestGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
   var lastAccepted: List<String> = emptyList()
   var lastExcluded: List<String> = emptyList()
 
@@ -138,6 +142,16 @@ class FakeRepository : ShelfRepository {
     return startResult
   }
 
+  override suspend fun suggestRefinements(
+    query: String,
+    operation: Operation,
+    collectionId: String?,
+  ): Result<List<String>> {
+    suggestCalls += Triple(query, operation, collectionId)
+    suggestGate?.await()
+    return suggestionsResult
+  }
+
   override suspend fun generation(id: String): Result<GenerationJob> {
     calls += "poll"
     return generationQueue.removeFirstOrNull() ?: Result.failure(ShelfError.Network())
@@ -153,5 +167,67 @@ class FakeRepository : ShelfRepository {
     lastAccepted = acceptedRemovals
     lastExcluded = excludeAdded
     return applyResult
+  }
+}
+
+fun libItem(
+  id: Int,
+  title: String,
+  resolution: String? = "1920x1080",
+  size: Long = 2_000_000_000,
+  duration: Double? = 7200.0,
+) = app.shelf.tv.domain.LibraryItem(id, title, "$title.mkv", size, "1080P", resolution, duration)
+
+/** Настройки сервера в памяти. */
+class FakeServerSettings(initial: String? = null) : app.shelf.tv.data.home.ServerSettings {
+  private val state = MutableStateFlow(initial)
+  override val serverUrl: kotlinx.coroutines.flow.StateFlow<String?> = state
+  override fun setServerUrl(url: String?) { state.value = url }
+}
+
+/** Домашний сервер в памяти: список, результат проверки и стриминга задаются тестом. */
+class FakeHomeServer(configured: Boolean = true) : app.shelf.tv.data.home.HomeServerRepository {
+  private val url = MutableStateFlow(if (configured) "http://192.168.1.50:8000" else null)
+  private val items = MutableStateFlow<List<app.shelf.tv.domain.LibraryItem>>(emptyList())
+  override val serverUrl: kotlinx.coroutines.flow.StateFlow<String?> = url
+  override val library: kotlinx.coroutines.flow.StateFlow<List<app.shelf.tv.domain.LibraryItem>> = items
+
+  var libraryResult: Result<List<app.shelf.tv.domain.LibraryItem>> = Result.success(emptyList())
+  var checkResult: Result<Unit> = Result.success(Unit)
+  var streamError: ShelfError? = null
+  val calls = mutableListOf<String>()
+  /** Если задан, `prepareStream` ждёт его завершения (проверка состояния «открываем»). */
+  var streamGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+  override suspend fun refreshLibrary(): Result<List<app.shelf.tv.domain.LibraryItem>> {
+    calls += "refresh"
+    if (url.value == null) return Result.failure(ShelfError.HomeServerNotConfigured())
+    return libraryResult.onSuccess { items.value = it }
+  }
+
+  override suspend fun checkServer(url: String): Result<Unit> {
+    calls += "check:$url"
+    return checkResult
+  }
+
+  override fun saveServerUrl(url: String?) {
+    calls += "save:$url"
+    if (url != this.url.value) items.value = emptyList()
+    this.url.value = url
+  }
+
+  override suspend fun prepareStream(item: app.shelf.tv.domain.LibraryItem): Result<String> {
+    calls += "stream:${item.id}"
+    streamGate?.await()
+    return streamError?.let { Result.failure(it) } ?: Result.success("${url.value}/api/library/${item.id}/stream")
+  }
+}
+
+/** Плеер-заглушка: запоминает, что запускали. */
+class FakePlayer(var available: Boolean = true) : app.shelf.tv.ui.player.PlayerLauncher {
+  val played = mutableListOf<Pair<String, String>>()
+  override fun play(url: String, title: String): Boolean {
+    if (available) played += url to title
+    return available
   }
 }

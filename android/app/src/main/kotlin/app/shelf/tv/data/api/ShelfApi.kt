@@ -54,6 +54,9 @@ interface ShelfApi {
     @Header("Idempotency-Key") idempotencyKey: String,
   ): GenerationDto
 
+  @POST("api/v1/suggestions")
+  suspend fun suggestions(@Body body: SuggestionRequestDto): SuggestionsDto
+
   @GET("api/v1/generations/{id}")
   suspend fun generation(@Path("id") id: String): GenerationDto
 
@@ -79,7 +82,7 @@ object ApiFactory {
     val http =
       (client ?: OkHttpClient.Builder()
           .connectTimeout(8, TimeUnit.SECONDS)
-          .readTimeout(20, TimeUnit.SECONDS)
+          .readTimeout(30, TimeUnit.SECONDS) // подсказки LLM на сервере ждут до 20 с
           .build())
         .newBuilder()
         .addInterceptor(headersInterceptor(installId, accessToken))
